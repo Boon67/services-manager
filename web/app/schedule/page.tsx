@@ -1,12 +1,14 @@
 "use client"
 
-import { useMemo, useState, type CSSProperties } from "react"
+import { useMemo, useState, type CSSProperties, type DragEvent } from "react"
 import Link from "next/link"
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   format, addDays, subDays, startOfWeek, endOfWeek, eachDayOfInterval, startOfMonth, endOfMonth,
-  addWeeks, subWeeks, addMonths, subMonths, isSameDay, isSameMonth, parseISO,
+  addWeeks, subWeeks, addMonths, subMonths, isSameDay, isSameMonth, parseISO, addMinutes, differenceInMinutes,
+  setHours, setMinutes, startOfDay,
 } from "date-fns"
+import { fetchMe } from "@/components/user-menu"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -58,6 +60,71 @@ const GRID_HEIGHT = HOURS.length * HOUR_PX
 
 const WEEK_OPTS = { weekStartsOn: 1 as const }
 
+/*
+ * Drag-and-drop scheduling (office roles only; POST /api/jobs does the work and
+ * rejects double-bookings). Unassigned jobs and SCHEDULED appointments can be
+ * dragged onto a technician's day (Week view) or a time in their column (Day view).
+ */
+const DND_TYPE = "application/x-sm-job"
+const NEW_JOB_MINUTES = 120 // same default as the Dispatch Board's assign form
+const SNAP_MINUTES = 15
+const SEARCH_FROM_HOUR = 8
+const SEARCH_STEP_MINUTES = 30
+
+/** What's being dragged. `start` is set when moving an existing appointment. */
+interface DragJob { jobId: string; durationMin: number; start?: string }
+type DropFn = (drag: DragJob, technicianId: string, start: Date) => void
+
+function startDrag(e: DragEvent, drag: DragJob) {
+  e.dataTransfer.setData(DND_TYPE, JSON.stringify(drag))
+  e.dataTransfer.effectAllowed = "move"
+}
+
+function readDrag(e: DragEvent): DragJob | null {
+  try { return JSON.parse(e.dataTransfer.getData(DND_TYPE)) as DragJob } catch { return null }
+}
+
+/** Drop-target props: highlight while a job hovers, call `onDrop` with the dragged job. */
+function useDropTarget(enabled: boolean, onDrop: (drag: DragJob, e: DragEvent<HTMLElement>) => void) {
+  const [over, setOver] = useState(false)
+  if (!enabled) return { over: false, props: {} }
+  return {
+    over,
+    props: {
+      onDragOver: (e: DragEvent<HTMLElement>) => {
+        if (!e.dataTransfer.types.includes(DND_TYPE)) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = "move"
+        setOver(true)
+      },
+      onDragLeave: () => setOver(false),
+      onDrop: (e: DragEvent<HTMLElement>) => {
+        e.preventDefault()
+        setOver(false)
+        const drag = readDrag(e)
+        if (drag) onDrop(drag, e)
+      },
+    },
+  }
+}
+
+function apptDrag(a: Appointment): DragJob {
+  return { jobId: a.job_id, durationMin: differenceInMinutes(parseISO(a.end_time), parseISO(a.start_time)), start: a.start_time }
+}
+
+/** Only booked-but-not-started appointments can move (the API refuses the rest). */
+const movable = (a: Appointment) => a.job_status === "SCHEDULED"
+
+/** Earliest start on `day` from 8 AM, in 30-minute steps, that fits before 6 PM without overlapping `busy`. */
+function firstFreeSlot(day: Date, durationMin: number, busy: Appointment[]): Date | null {
+  const dayEnd = setHours(startOfDay(day), DAY_END_HOUR)
+  for (let t = setHours(startOfDay(day), SEARCH_FROM_HOUR); addMinutes(t, durationMin) <= dayEnd; t = addMinutes(t, SEARCH_STEP_MINUTES)) {
+    const end = addMinutes(t, durationMin)
+    if (!busy.some((a) => parseISO(a.start_time) < end && parseISO(a.end_time) > t)) return t
+  }
+  return null
+}
+
 function priorityBg(priority: string) {
   if (priority === "EMERGENCY") return "bg-red-500"
   if (priority === "URGENT") return "bg-amber-500"
@@ -91,12 +158,60 @@ function blockStyle(a: Appointment): CSSProperties | null {
   return { top: `${(s / TOTAL_MINUTES) * 100}%`, height: `${((e - s) / TOTAL_MINUTES) * 100}%` }
 }
 
-function DayView({ date, appointments, technicians }: { date: Date; appointments: Appointment[]; technicians: Technician[] }) {
+function DayColumn({ date, tech, appts, canDrag, onDrop }: {
+  date: Date; tech: Technician; appts: Appointment[]; canDrag: boolean; onDrop: DropFn
+}) {
+  // Drop position → start time, snapped to 15 minutes and kept inside working hours.
+  const drop = useDropTarget(canDrag, (drag, e) => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    const raw = ((e.clientY - rect.top) / rect.height) * TOTAL_MINUTES
+    const latest = Math.max(0, TOTAL_MINUTES - drag.durationMin)
+    const min = Math.min(latest, Math.max(0, Math.round(raw / SNAP_MINUTES) * SNAP_MINUTES))
+    onDrop(drag, tech.technician_id, addMinutes(setHours(startOfDay(date), DAY_START_HOUR), min))
+  })
+  return (
+    <div className="md:border-l">
+      <div className="h-8 px-2 text-sm font-medium truncate flex items-center">{tech.full_name}</div>
+      <div className="flex">
+        {/* Mobile time labels */}
+        <div className="md:hidden w-12 shrink-0">
+          {HOURS.map((h) => (
+            <div key={h} className="text-xs text-muted-foreground" style={{ height: HOUR_PX }}>
+              {format(new Date(2000, 0, 1, h), "h a")}
+            </div>
+          ))}
+        </div>
+        <div className={`relative flex-1 transition-colors ${drop.over ? "bg-primary/10" : ""}`} style={{ height: GRID_HEIGHT }} {...drop.props}>
+          {HOURS.map((h) => <div key={h} className="border-t border-dashed border-border/60" style={{ height: HOUR_PX }} />)}
+          {appts.map((a) => {
+            const style = blockStyle(a)
+            if (!style) return null
+            const drag = canDrag && movable(a)
+            return (
+              <div
+                key={a.appointment_id}
+                draggable={drag}
+                onDragStart={drag ? (e) => startDrag(e, apptDrag(a)) : undefined}
+                className={`absolute inset-x-1 rounded-md px-2 py-1 text-xs text-white overflow-hidden shadow-sm ${priorityBg(a.priority)} ${drag ? "cursor-grab active:cursor-grabbing" : ""}`}
+                style={style}
+                title={`${a.job_type} — ${a.customer_name}\n${a.address}\n${format(parseISO(a.start_time), "h:mm a")}–${format(parseISO(a.end_time), "h:mm a")}${drag ? "\nDrag to move" : ""}`}
+              >
+                <div className="font-semibold truncate">{a.job_type}</div>
+                <div className="truncate opacity-90">{a.customer_name}</div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function DayView({ date, appointments, technicians, canDrag, onDrop }: {
+  date: Date; appointments: Appointment[]; technicians: Technician[]; canDrag: boolean; onDrop: DropFn
+}) {
   const dayAppts = appointments.filter((a) => isSameDay(parseISO(a.start_time), date))
   if (technicians.length === 0) return <p className="text-sm text-muted-foreground p-4">No technicians.</p>
-  const hourLines = HOURS.map((h) => (
-    <div key={h} className="border-t border-dashed border-border/60" style={{ height: HOUR_PX }} />
-  ))
   return (
     <div
       className="flex flex-col gap-4 md:grid md:gap-0 md:[grid-template-columns:4rem_repeat(var(--cols),minmax(0,1fr))]"
@@ -111,39 +226,51 @@ function DayView({ date, appointments, technicians }: { date: Date; appointments
           </div>
         ))}
       </div>
-      {technicians.map((t) => {
-        const techAppts = dayAppts.filter((a) => a.technician_id === t.technician_id)
+      {technicians.map((t) => (
+        <DayColumn key={t.technician_id} date={date} tech={t} canDrag={canDrag} onDrop={onDrop}
+          appts={dayAppts.filter((a) => a.technician_id === t.technician_id)} />
+      ))}
+    </div>
+  )
+}
+
+function WeekCell({ day, tech, appts, canDrag, onDrop, onPick, onError }: {
+  day: Date; tech: Technician; appts: Appointment[]; canDrag: boolean; onDrop: DropFn
+  onPick: (d: Date) => void; onError: (msg: string) => void
+}) {
+  // Moving keeps the appointment's time of day; a new job takes the first free slot.
+  const drop = useDropTarget(canDrag, (drag) => {
+    if (drag.start) {
+      const s = parseISO(drag.start)
+      onDrop(drag, tech.technician_id, setMinutes(setHours(startOfDay(day), s.getHours()), s.getMinutes()))
+      return
+    }
+    const slot = firstFreeSlot(day, drag.durationMin, appts)
+    if (slot) onDrop(drag, tech.technician_id, slot)
+    else onError(`${tech.full_name} has no free ${drag.durationMin / 60}-hour slot on ${format(day, "EEE MMM d")}. Use Day view to pick a time.`)
+  })
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => onPick(day)}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(day) } }}
+      aria-label={`${tech.full_name} ${format(day, "PPP")}: ${appts.length} appointments`}
+      className={`border-t border-l min-h-14 p-1 space-y-1 cursor-pointer transition-colors ${drop.over ? "bg-primary/10 ring-2 ring-inset ring-primary" : "hover:bg-accent"}`}
+      {...drop.props}
+    >
+      {appts.length === 0 && <span className="block text-center text-xs text-muted-foreground/50 pt-3">·</span>}
+      {appts.map((a) => {
+        const drag = canDrag && movable(a)
         return (
-          <div key={t.technician_id} className="md:border-l">
-            <div className="h-8 px-2 text-sm font-medium truncate flex items-center">{t.full_name}</div>
-            <div className="flex">
-              {/* Mobile time labels */}
-              <div className="md:hidden w-12 shrink-0">
-                {HOURS.map((h) => (
-                  <div key={h} className="text-xs text-muted-foreground" style={{ height: HOUR_PX }}>
-                    {format(new Date(2000, 0, 1, h), "h a")}
-                  </div>
-                ))}
-              </div>
-              <div className="relative flex-1" style={{ height: GRID_HEIGHT }}>
-                {hourLines}
-                {techAppts.map((a) => {
-                  const style = blockStyle(a)
-                  if (!style) return null
-                  return (
-                    <div
-                      key={a.appointment_id}
-                      className={`absolute inset-x-1 rounded-md px-2 py-1 text-xs text-white overflow-hidden shadow-sm ${priorityBg(a.priority)}`}
-                      style={style}
-                      title={`${a.job_type} — ${a.customer_name}\n${a.address}\n${format(parseISO(a.start_time), "h:mm a")}–${format(parseISO(a.end_time), "h:mm a")}`}
-                    >
-                      <div className="font-semibold truncate">{a.job_type}</div>
-                      <div className="truncate opacity-90">{a.customer_name}</div>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
+          <div
+            key={a.appointment_id}
+            draggable={drag}
+            onDragStart={drag ? (e) => { e.stopPropagation(); startDrag(e, apptDrag(a)) } : undefined}
+            title={`${a.job_type} — ${a.customer_name}\n${a.address}\n${format(parseISO(a.start_time), "h:mm a")}–${format(parseISO(a.end_time), "h:mm a")}${drag ? "\nDrag to move" : ""}`}
+            className={`rounded px-1.5 py-0.5 text-[11px] leading-tight text-white truncate ${priorityBg(a.priority)} ${drag ? "cursor-grab active:cursor-grabbing" : ""}`}
+          >
+            <span className="font-semibold">{format(parseISO(a.start_time), "h:mm")}</span> {a.job_type}
           </div>
         )
       })}
@@ -151,14 +278,15 @@ function DayView({ date, appointments, technicians }: { date: Date; appointments
   )
 }
 
-function WeekView({ date, appointments, technicians, onPick }: {
-  date: Date; appointments: Appointment[]; technicians: Technician[]; onPick: (d: Date) => void
+function WeekView({ date, appointments, technicians, canDrag, onDrop, onPick, onError }: {
+  date: Date; appointments: Appointment[]; technicians: Technician[]; canDrag: boolean; onDrop: DropFn
+  onPick: (d: Date) => void; onError: (msg: string) => void
 }) {
   const days = eachDayOfInterval({ start: startOfWeek(date, WEEK_OPTS), end: endOfWeek(date, WEEK_OPTS) })
   const today = new Date()
   return (
     <div className="overflow-x-auto">
-      <div className="grid min-w-[640px]" style={{ gridTemplateColumns: "10rem repeat(7, minmax(0, 1fr))" }}>
+      <div className="grid min-w-[760px]" style={{ gridTemplateColumns: "10rem repeat(7, minmax(0, 1fr))" }}>
         <div />
         {days.map((d) => (
           <div key={d.toISOString()} className={`text-center text-xs font-medium py-2 ${isSameDay(d, today) ? "text-primary" : "text-muted-foreground"}`}>
@@ -168,26 +296,12 @@ function WeekView({ date, appointments, technicians, onPick }: {
         {technicians.map((t) => (
           <div key={t.technician_id} className="contents">
             <div className="text-sm truncate py-3 pr-2 border-t">{t.full_name}</div>
-            {days.map((d) => {
-              const cellAppts = appointments.filter((a) => a.technician_id === t.technician_id && isSameDay(parseISO(a.start_time), d))
-              const urgent = cellAppts.find((a) => a.priority === "EMERGENCY") ?? cellAppts.find((a) => a.priority === "URGENT")
-              return (
-                <button
-                  key={d.toISOString()}
-                  onClick={() => onPick(d)}
-                  className="border-t border-l flex items-center justify-center py-3 hover:bg-accent transition-colors"
-                  aria-label={`${t.full_name} ${format(d, "PPP")}: ${cellAppts.length} appointments`}
-                >
-                  {cellAppts.length > 0 ? (
-                    <span className={`inline-flex h-6 min-w-6 px-1.5 items-center justify-center rounded-full text-xs font-semibold text-white ${priorityBg(urgent?.priority ?? "")}`}>
-                      {cellAppts.length}
-                    </span>
-                  ) : (
-                    <span className="text-xs text-muted-foreground/50">·</span>
-                  )}
-                </button>
-              )
-            })}
+            {days.map((d) => (
+              <WeekCell key={d.toISOString()} day={d} tech={t} canDrag={canDrag} onDrop={onDrop} onPick={onPick} onError={onError}
+                appts={appointments
+                  .filter((a) => a.technician_id === t.technician_id && isSameDay(parseISO(a.start_time), d))
+                  .sort((x, y) => x.start_time.localeCompare(y.start_time))} />
+            ))}
           </div>
         ))}
       </div>
@@ -233,16 +347,25 @@ function MonthView({ date, appointments, visits, onPick }: {
   )
 }
 
-function UnassignedPanel({ jobs }: { jobs: UnassignedJob[] }) {
+function UnassignedPanel({ jobs, canDrag, calendarDroppable }: { jobs: UnassignedJob[]; canDrag: boolean; calendarDroppable: boolean }) {
   return (
     <Card>
-      <CardHeader><CardTitle className="text-base">Unassigned ({jobs.length})</CardTitle></CardHeader>
+      <CardHeader>
+        <CardTitle className="text-base">Unassigned ({jobs.length})</CardTitle>
+        {canDrag && jobs.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            {calendarDroppable ? "Drag a job onto a technician's day or time to book it." : "Switch to Day or Week view to drag jobs onto the calendar."}
+          </p>
+        )}
+      </CardHeader>
       <CardContent className="space-y-2 max-h-96 overflow-y-auto">
         {jobs.length === 0 && <p className="text-sm text-muted-foreground">All jobs are assigned.</p>}
         {jobs.map((j) => (
           <div
             key={j.job_id}
-            className={`rounded-md border p-3 flex items-start justify-between gap-2 ${j.priority === "EMERGENCY" ? "border-red-500 bg-red-50 dark:bg-red-950/40" : ""}`}
+            draggable={canDrag}
+            onDragStart={canDrag ? (e) => startDrag(e, { jobId: j.job_id, durationMin: NEW_JOB_MINUTES }) : undefined}
+            className={`rounded-md border p-3 flex items-start justify-between gap-2 ${j.priority === "EMERGENCY" ? "border-red-500 bg-red-50 dark:bg-red-950/40" : ""} ${canDrag ? "cursor-grab active:cursor-grabbing" : ""}`}
           >
             <div className="min-w-0">
               <div className="text-sm font-medium truncate">{j.job_type}</div>
@@ -253,7 +376,7 @@ function UnassignedPanel({ jobs }: { jobs: UnassignedJob[] }) {
               </div>
             </div>
             <Button asChild variant="link" size="sm" className="shrink-0">
-              <Link href="/">Assign</Link>
+              <Link href="/" title="Pick technician and time on the Dispatch Board">Assign</Link>
             </Button>
           </div>
         ))}
@@ -296,9 +419,14 @@ function ScheduleSkeleton() {
 }
 
 export default function SchedulePage() {
-  const [view, setView] = useState<View>("day")
+  const queryClient = useQueryClient()
+  const [view, setView] = useState<View>("week")
   const [date, setDate] = useState(() => new Date())
   const [techFilter, setTechFilter] = useState("ALL")
+  const [dropError, setDropError] = useState<string | null>(null)
+  const { data: me } = useQuery({ queryKey: ["me"], queryFn: fetchMe, retry: false })
+  // Same roles POST /api/jobs allows; technicians see the calendar read-only.
+  const canDrag = me?.role === "DISPATCHER" || me?.role === "OFFICE_MANAGER" || me?.role === "OWNER"
 
   const { from, to } = rangeFor(view, date)
   const fromStr = format(from, "yyyy-MM-dd")
@@ -314,6 +442,35 @@ export default function SchedulePage() {
   const appointments = (query.data?.appointments ?? []).filter((a) => techFilter === "ALL" || a.technician_id === techFilter)
   const visits = query.data?.agreementVisits ?? []
   const unassigned = query.data?.unassigned ?? []
+
+  const book = useMutation({
+    mutationFn: async ({ drag, technicianId, start }: { drag: DragJob; technicianId: string; start: Date }) => {
+      const res = await fetch("/api/jobs", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jobId: drag.jobId, technicianId,
+          startTime: start.toISOString(), endTime: addMinutes(start, drag.durationMin).toISOString(),
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+      return data
+    },
+    onMutate: () => setDropError(null),
+    onError: (e: Error) => setDropError(e.message),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["schedule"] })
+      queryClient.invalidateQueries({ queryKey: ["jobs"] })
+    },
+  })
+  const onDrop: DropFn = (drag, technicianId, start) => {
+    if (book.isPending) return
+    // Dropped back where it already is: nothing to save.
+    if (drag.start && parseISO(drag.start).getTime() === start.getTime() &&
+      query.data?.appointments.some((a) => a.job_id === drag.jobId && a.technician_id === technicianId)) return
+    book.mutate({ drag, technicianId, start })
+  }
 
   function step(dir: 1 | -1) {
     setDate((d) => {
@@ -365,10 +522,17 @@ export default function SchedulePage() {
 
       <Card>
         <CardContent className="pt-6">
+          {book.isPending && <p className="text-sm text-muted-foreground mb-2">Saving…</p>}
+          {dropError && (
+            <div role="alert" className="mb-3 flex items-start justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              <span>{dropError}</span>
+              <button type="button" aria-label="Dismiss" className="opacity-70 hover:opacity-100" onClick={() => setDropError(null)}>×</button>
+            </div>
+          )}
           {query.isLoading && <ScheduleSkeleton />}
           {query.error && <p className="text-sm text-destructive">Failed to load schedule: {(query.error as Error).message}</p>}
-          {query.data && view === "day" && <DayView date={date} appointments={appointments} technicians={technicians} />}
-          {query.data && view === "week" && <WeekView date={date} appointments={appointments} technicians={technicians} onPick={openDay} />}
+          {query.data && view === "day" && <DayView date={date} appointments={appointments} technicians={technicians} canDrag={canDrag} onDrop={onDrop} />}
+          {query.data && view === "week" && <WeekView date={date} appointments={appointments} technicians={technicians} canDrag={canDrag} onDrop={onDrop} onPick={openDay} onError={setDropError} />}
           {query.data && view === "month" && <MonthView date={date} appointments={appointments} visits={visits} onPick={openDay} />}
         </CardContent>
       </Card>
@@ -381,7 +545,7 @@ export default function SchedulePage() {
           </>
         ) : (
           <>
-            <UnassignedPanel jobs={unassigned} />
+            <UnassignedPanel jobs={unassigned} canDrag={canDrag} calendarDroppable={view !== "month"} />
             <VisitsPanel visits={visits} />
           </>
         )}

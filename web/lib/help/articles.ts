@@ -127,9 +127,17 @@ Use the status filter to focus on one stage, e.g. everything In progress.`,
     page: "/schedule",
     body: `[Schedule](/schedule) shows appointments on a calendar.
 
-- Switch between **Day**, **Week** and **Month** with the buttons at the top; use **‹ ›** to move and **Today** to jump back.
+- It opens on **Week**. Switch between **Day**, **Week** and **Month** with the buttons at the top; use **‹ ›** to move and **Today** to jump back. Click a day in Week or Month to open it in Day view.
 - The **Unassigned** panel lists jobs still waiting for a technician.
 - **Agreement visits due** lists maintenance visits owed to agreement customers — schedule these like any other job.
+
+## Scheduling by drag and drop (office)
+Dispatchers, office managers and the owner can book and move jobs right on the calendar (on a computer; on a phone or tablet use **Assign** on the [Dispatch Board](/)):
+
+- **Book a job:** drag it from **Unassigned** onto a technician's day in **Week** view — it goes in the first free 2-hour slot from 8 AM — or onto a time in their column in **Day** view.
+- **Move an appointment:** drag it to another day or technician in Week view (it keeps its time), or to a new time or technician in Day view. Times snap to 15 minutes.
+- Only jobs that haven't started can be moved. If the technician is already booked then, you'll see a message and nothing changes.
+- To change how long an appointment is, use **Reschedule** on the Dispatch Board.
 
 Emergency and urgent jobs are highlighted so they stand out on a busy day.`,
   },

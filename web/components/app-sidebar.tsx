@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import {
   BookOpen, CalendarDays, DatabaseBackup, ChartColumn, CircleHelp, CircleUser, ClipboardList, Contact, LayoutDashboard,
-  LogOut, PanelLeftClose, PanelLeftOpen, Receipt, ScrollText, Settings, ShieldCheck, UserCog,
+  DoorOpen, PanelLeftClose, PanelLeftOpen, Receipt, ScrollText, Settings, ShieldCheck, UserCog,
   type LucideIcon,
 } from "lucide-react"
 import { APP_TITLE, LOGO_SRC } from "@/lib/constants"
@@ -118,9 +118,20 @@ export function AppSidebar({ companyName }: { companyName: string | null }) {
       }`}
       aria-label="Main navigation"
     >
-      <div className="h-14 flex items-center gap-2 px-4 border-b border-border">
-        {LOGO_SRC && <Image src={LOGO_SRC} alt="" width={28} height={28} className="shrink-0" />}
-        {expanded && <span className="text-sm font-semibold tracking-tight truncate" title={title}>{title}</span>}
+      <div className={`h-14 flex items-center gap-2 border-b border-border ${expanded ? "px-4" : "justify-center px-2"}`}>
+        {expanded && LOGO_SRC && <Image src={LOGO_SRC} alt="" width={28} height={28} className="shrink-0" />}
+        {expanded && <span className="flex-1 text-sm font-semibold tracking-tight truncate" title={title}>{title}</span>}
+        {/* Up here, away from Sign out: its arrow icon reads like "expand" when the two are stacked. */}
+        <button
+          type="button"
+          onClick={toggle}
+          title={expanded ? "Collapse menu" : "Expand menu"}
+          aria-label={expanded ? "Collapse menu" : "Expand menu"}
+          aria-expanded={expanded}
+          className="h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+        >
+          {expanded ? <PanelLeftClose className="h-5 w-5" /> : <PanelLeftOpen className="h-5 w-5" />}
+        </button>
       </div>
 
       <nav className="flex-1 overflow-y-auto p-2 space-y-1">
@@ -146,21 +157,11 @@ export function AppSidebar({ companyName }: { companyName: string | null }) {
           aria-label="Sign out"
           className="w-full flex items-center gap-3 rounded-md h-10 px-3 text-sm text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
         >
-          <LogOut className="h-5 w-5 shrink-0" aria-hidden />
+          <DoorOpen className="h-5 w-5 shrink-0" aria-hidden />
           {expanded && <span>Sign out</span>}
         </button>
-        <div className={`flex items-center ${expanded ? "justify-between" : "flex-col gap-1"} pt-1`}>
+        <div className={`flex items-center ${expanded ? "" : "justify-center"} pt-1`}>
           <ThemeToggle />
-          <button
-            type="button"
-            onClick={toggle}
-            title={expanded ? "Collapse menu" : "Expand menu"}
-            aria-label={expanded ? "Collapse menu" : "Expand menu"}
-            aria-expanded={expanded}
-            className="h-9 w-9 inline-flex items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
-          >
-            {expanded ? <PanelLeftClose className="h-5 w-5" /> : <PanelLeftOpen className="h-5 w-5" />}
-          </button>
         </div>
       </div>
     </aside>

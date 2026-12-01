@@ -48,7 +48,8 @@ export async function GET(req: Request) {
        LEFT JOIN equipment e ON e.equipment_id = j.equipment_id
        WHERE a.tenant_id = $1
          AND a.status <> 'CANCELLED'
-         AND a.time_range && tstzrange($2::timestamptz, $3::timestamptz)
+         -- "to" is inclusive: run through the end of that day (midnight after it).
+         AND a.time_range && tstzrange($2::date::timestamptz, ($3::date + 1)::timestamptz)
          ${techFilter}
        ORDER BY lower(a.time_range)`,
       techParams,
