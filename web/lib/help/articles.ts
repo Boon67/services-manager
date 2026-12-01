@@ -116,6 +116,8 @@ Assign the job again with a new time to reschedule. Cancelling is permanent — 
 ## Job status
 Technicians move jobs forward from their phone: **Scheduled → En route → In progress → Completed**. Steps can't be skipped. A technician who is en route can step back to Scheduled if plans change. Completed jobs are then invoiced from [Invoices](/help/invoices-payments).
 
+Each job shows when it reached its current step (e.g. *En route since 8:52 AM*) and the earlier steps under the technician. **Active jobs** lists work still to do; choose **COMPLETED** or **All jobs** in the status filter to see finished ones. On the [Schedule](/schedule), completed jobs stay on the calendar, dimmed with a ✓, and hovering an appointment shows its times.
+
 Use the status filter to focus on one stage, e.g. everything In progress.`,
   },
   {

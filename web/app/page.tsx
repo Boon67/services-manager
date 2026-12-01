@@ -10,6 +10,7 @@ import { HelpLink } from "@/components/help-link"
 import { CustomerSelect, type CustomerOption } from "@/components/customer-select"
 import { FilterSelect, SortableHead, TableToolbar, noMatchText, useTableControls } from "@/components/data-table"
 import { localToday } from "@/lib/dates"
+import { currentSince, STATUS_LABEL, shortTime, timeline, type StatusEvent } from "@/lib/job-timeline"
 
 export const dynamic = "force-dynamic"
 
@@ -25,6 +26,7 @@ interface Job {
   time_range: string | null
   technician_id: string | null
   technician_name: string | null
+  status_history: StatusEvent[] | null
 }
 
 interface Technician {
@@ -60,7 +62,8 @@ const statusColor: Record<string, string> = {
 }
 
 const STATUS_FILTERS = ["ACTIVE", "ALL", "UNSCHEDULED", "SCHEDULED", "EN_ROUTE", "IN_PROGRESS", "COMPLETED", "INVOICED", "CANCELLED"]
-const ACTIVE = ["UNSCHEDULED", "SCHEDULED", "EN_ROUTE", "IN_PROGRESS", "COMPLETED"]
+// Work still to be done. Completed jobs are under COMPLETED / All jobs (and on Invoices).
+const ACTIVE = ["UNSCHEDULED", "SCHEDULED", "EN_ROUTE", "IN_PROGRESS"]
 const PRIORITY_RANK: Record<string, number> = { EMERGENCY: 0, URGENT: 1, STANDARD: 2, FLEXIBLE: 3 }
 
 const inputClass = "border rounded-md h-9 px-2 text-sm bg-background"
@@ -287,7 +290,7 @@ export default function DispatchBoardPage() {
         <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
           <div>
             <CardTitle>Jobs</CardTitle>
-            <CardDescription>Emergencies first. Assign unscheduled jobs; reschedule or cancel booked ones.</CardDescription>
+            <CardDescription>Emergencies first. Assign unscheduled jobs; reschedule or cancel booked ones. Completed jobs are under the status filter.</CardDescription>
           </div>
         </CardHeader>
         <CardContent>
@@ -322,6 +325,8 @@ export default function DispatchBoardPage() {
               {jobs.map((job) => {
                 const when = formatRange(job.time_range)
                 const canSchedule = job.status === "UNSCHEDULED" || job.status === "SCHEDULED"
+                const since = job.status === "SCHEDULED" ? null : currentSince(job.status, job.status_history)
+                const steps = timeline(job.status_history).filter((e) => e.status !== job.status)
                 return (
                   <Fragment key={job.job_id}>
                     <TableRow>
@@ -339,10 +344,16 @@ export default function DispatchBoardPage() {
                       </TableCell>
                       <TableCell>
                         <Badge className={statusColor[job.status] ?? ""}>{job.status}</Badge>
+                        {since && <div className="text-xs text-muted-foreground mt-1">{since}</div>}
                       </TableCell>
                       <TableCell>
                         <div>{job.technician_name ?? "—"}</div>
                         {when && <div className="text-xs text-muted-foreground">{when}</div>}
+                        {steps.length > 0 && (
+                          <div className="text-[11px] text-muted-foreground/80 mt-0.5">
+                            {steps.map((e) => `${STATUS_LABEL[e.status] ?? e.status} ${shortTime(e.at)}`).join(" · ")}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell className="text-right whitespace-nowrap space-x-2">
                         {canSchedule && (

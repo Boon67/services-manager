@@ -9,6 +9,7 @@ import {
   setHours, setMinutes, startOfDay,
 } from "date-fns"
 import { fetchMe } from "@/components/user-menu"
+import { currentSince, isDone, STATUS_LABEL, timelineText, type StatusEvent } from "@/lib/job-timeline"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -23,6 +24,7 @@ interface Appointment {
   appointment_status: string; job_type: string; priority: string; job_status: string
   customer_name: string; address: string; technician_name: string
   equipment_type: string | null; equipment_manufacturer: string | null
+  status_history: StatusEvent[] | null
 }
 interface UnassignedJob {
   job_id: string; job_type: string; priority: string; customer_name: string
@@ -112,6 +114,20 @@ function apptDrag(a: Appointment): DragJob {
   return { jobId: a.job_id, durationMin: differenceInMinutes(parseISO(a.end_time), parseISO(a.start_time)), start: a.start_time }
 }
 
+/** Hover text: what, where, booked time, then when each status was reached. */
+function apptTitle(a: Appointment, drag: boolean): string {
+  const times = timelineText(a.status_history)
+  return `${a.job_type} — ${a.customer_name}\n${a.address}\n${format(parseISO(a.start_time), "h:mm a")}–${format(parseISO(a.end_time), "h:mm a")}` +
+    `${times ? `\n\n${times}` : ""}${drag ? "\n\nDrag to move" : ""}`
+}
+
+/** Status line on a block once work has begun ("En route since 8:52 AM", "Completed 11:40 AM"). */
+const progressNote = (a: Appointment) =>
+  a.job_status === "SCHEDULED" ? null : currentSince(a.job_status, a.status_history) ?? STATUS_LABEL[a.job_status] ?? a.job_status
+
+/** Finished appointments stay on the calendar as a record, but dimmed so upcoming work stands out. */
+const doneClass = (a: Appointment) => (isDone(a.job_status) ? "opacity-45 saturate-50" : "")
+
 /** Only booked-but-not-started appointments can move (the API refuses the rest). */
 const movable = (a: Appointment) => a.job_status === "SCHEDULED"
 
@@ -192,12 +208,13 @@ function DayColumn({ date, tech, appts, canDrag, onDrop }: {
                 key={a.appointment_id}
                 draggable={drag}
                 onDragStart={drag ? (e) => startDrag(e, apptDrag(a)) : undefined}
-                className={`absolute inset-x-1 rounded-md px-2 py-1 text-xs text-white overflow-hidden shadow-sm ${priorityBg(a.priority)} ${drag ? "cursor-grab active:cursor-grabbing" : ""}`}
+                className={`absolute inset-x-1 rounded-md px-2 py-1 text-xs text-white overflow-hidden shadow-sm ${priorityBg(a.priority)} ${doneClass(a)} ${drag ? "cursor-grab active:cursor-grabbing" : ""}`}
                 style={style}
-                title={`${a.job_type} — ${a.customer_name}\n${a.address}\n${format(parseISO(a.start_time), "h:mm a")}–${format(parseISO(a.end_time), "h:mm a")}${drag ? "\nDrag to move" : ""}`}
+                title={apptTitle(a, drag)}
               >
-                <div className="font-semibold truncate">{a.job_type}</div>
+                <div className="font-semibold truncate">{isDone(a.job_status) && "✓ "}{a.job_type}</div>
                 <div className="truncate opacity-90">{a.customer_name}</div>
+                {progressNote(a) && <div className="truncate text-[11px] font-medium opacity-90">{progressNote(a)}</div>}
               </div>
             )
           })}
@@ -267,10 +284,12 @@ function WeekCell({ day, tech, appts, canDrag, onDrop, onPick, onError }: {
             key={a.appointment_id}
             draggable={drag}
             onDragStart={drag ? (e) => { e.stopPropagation(); startDrag(e, apptDrag(a)) } : undefined}
-            title={`${a.job_type} — ${a.customer_name}\n${a.address}\n${format(parseISO(a.start_time), "h:mm a")}–${format(parseISO(a.end_time), "h:mm a")}${drag ? "\nDrag to move" : ""}`}
-            className={`rounded px-1.5 py-0.5 text-[11px] leading-tight text-white truncate ${priorityBg(a.priority)} ${drag ? "cursor-grab active:cursor-grabbing" : ""}`}
+            title={apptTitle(a, drag)}
+            className={`rounded px-1.5 py-0.5 text-[11px] leading-tight text-white truncate ${priorityBg(a.priority)} ${doneClass(a)} ${drag ? "cursor-grab active:cursor-grabbing" : ""}`}
           >
-            <span className="font-semibold">{format(parseISO(a.start_time), "h:mm")}</span> {a.job_type}
+            <span className="font-semibold">{isDone(a.job_status) ? "✓ " : ""}{format(parseISO(a.start_time), "h:mm")}</span>{" "}
+            {a.job_status === "EN_ROUTE" || a.job_status === "IN_PROGRESS" ? <span className="font-semibold">[{STATUS_LABEL[a.job_status]}] </span> : null}
+            {a.job_type}
           </div>
         )
       })}

@@ -38,7 +38,10 @@ export async function GET(req: Request) {
          c.name AS customer_name, c.customer_id,
          sl.address,
          tu.full_name AS technician_name,
-         e.equipment_type, e.manufacturer AS equipment_manufacturer, e.model AS equipment_model
+         e.equipment_type, e.manufacturer AS equipment_manufacturer, e.model AS equipment_model,
+         (SELECT json_agg(json_build_object('status', h.new_status, 'at', h.at) ORDER BY h.at)
+            FROM (SELECT new_status, max(changed_at) AS at FROM job_status_history
+                  WHERE job_id = j.job_id GROUP BY new_status) h) AS status_history
        FROM appointments a
        JOIN jobs j ON j.job_id = a.job_id
        JOIN customers c ON c.customer_id = j.customer_id

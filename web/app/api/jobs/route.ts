@@ -34,7 +34,11 @@ export async function GET() {
          c.name AS customer_name, c.primary_phone,
          sl.address,
          a.appointment_id, a.time_range, a.status AS appointment_status,
-         t.technician_id, tu.full_name AS technician_name
+         t.technician_id, tu.full_name AS technician_name,
+         -- Latest time the job entered each status (for "En route since 8:52").
+         (SELECT json_agg(json_build_object('status', h.new_status, 'at', h.at) ORDER BY h.at)
+            FROM (SELECT new_status, max(changed_at) AS at FROM job_status_history
+                  WHERE job_id = j.job_id GROUP BY new_status) h) AS status_history
        FROM jobs j
        JOIN customers c ON c.customer_id = j.customer_id
        JOIN service_locations sl ON sl.location_id = j.location_id
