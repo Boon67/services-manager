@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, type CSSProperties, type DragEvent } from "react"
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type DragEvent } from "react"
 import Link from "next/link"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -9,7 +9,7 @@ import {
   setHours, setMinutes, startOfDay,
 } from "date-fns"
 import { fetchMe } from "@/components/user-menu"
-import { currentSince, isDone, STATUS_LABEL, timelineText, type StatusEvent } from "@/lib/job-timeline"
+import { currentSince, isDone, shortTime, STATUS_LABEL, timeline, timelineText, type StatusEvent } from "@/lib/job-timeline"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -23,8 +23,11 @@ interface Appointment {
   start_time: string; end_time: string
   appointment_status: string; job_type: string; priority: string; job_status: string
   customer_name: string; address: string; technician_name: string
-  equipment_type: string | null; equipment_manufacturer: string | null
+  equipment_type: string | null; equipment_manufacturer: string | null; equipment_model: string | null
   status_history: StatusEvent[] | null
+  description: string | null; customer_id: string
+  primary_phone: string | null; customer_email: string | null
+  access_notes: string | null; hazard_notes: string | null
 }
 interface UnassignedJob {
   job_id: string; job_type: string; priority: string; customer_name: string
@@ -174,8 +177,8 @@ function blockStyle(a: Appointment): CSSProperties | null {
   return { top: `${(s / TOTAL_MINUTES) * 100}%`, height: `${((e - s) / TOTAL_MINUTES) * 100}%` }
 }
 
-function DayColumn({ date, tech, appts, canDrag, onDrop }: {
-  date: Date; tech: Technician; appts: Appointment[]; canDrag: boolean; onDrop: DropFn
+function DayColumn({ date, tech, appts, canDrag, onDrop, onOpen }: {
+  date: Date; tech: Technician; appts: Appointment[]; canDrag: boolean; onDrop: DropFn; onOpen: (a: Appointment) => void
 }) {
   // Drop position → start time, snapped to 15 minutes and kept inside working hours.
   const drop = useDropTarget(canDrag, (drag, e) => {
@@ -208,7 +211,11 @@ function DayColumn({ date, tech, appts, canDrag, onDrop }: {
                 key={a.appointment_id}
                 draggable={drag}
                 onDragStart={drag ? (e) => startDrag(e, apptDrag(a)) : undefined}
-                className={`absolute inset-x-1 rounded-md px-2 py-1 text-xs text-white overflow-hidden shadow-sm ${priorityBg(a.priority)} ${doneClass(a)} ${drag ? "cursor-grab active:cursor-grabbing" : ""}`}
+                onClick={() => onOpen(a)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => { if (e.key === "Enter") onOpen(a) }}
+                className={`absolute inset-x-1 cursor-pointer rounded-md px-2 py-1 text-xs text-white overflow-hidden shadow-sm ${priorityBg(a.priority)} ${doneClass(a)} ${drag ? "cursor-grab active:cursor-grabbing" : ""}`}
                 style={style}
                 title={apptTitle(a, drag)}
               >
@@ -224,8 +231,8 @@ function DayColumn({ date, tech, appts, canDrag, onDrop }: {
   )
 }
 
-function DayView({ date, appointments, technicians, canDrag, onDrop }: {
-  date: Date; appointments: Appointment[]; technicians: Technician[]; canDrag: boolean; onDrop: DropFn
+function DayView({ date, appointments, technicians, canDrag, onDrop, onOpen }: {
+  date: Date; appointments: Appointment[]; technicians: Technician[]; canDrag: boolean; onDrop: DropFn; onOpen: (a: Appointment) => void
 }) {
   const dayAppts = appointments.filter((a) => isSameDay(parseISO(a.start_time), date))
   if (technicians.length === 0) return <p className="text-sm text-muted-foreground p-4">No technicians.</p>
@@ -244,16 +251,16 @@ function DayView({ date, appointments, technicians, canDrag, onDrop }: {
         ))}
       </div>
       {technicians.map((t) => (
-        <DayColumn key={t.technician_id} date={date} tech={t} canDrag={canDrag} onDrop={onDrop}
+        <DayColumn key={t.technician_id} date={date} tech={t} canDrag={canDrag} onDrop={onDrop} onOpen={onOpen}
           appts={dayAppts.filter((a) => a.technician_id === t.technician_id)} />
       ))}
     </div>
   )
 }
 
-function WeekCell({ day, tech, appts, canDrag, onDrop, onPick, onError }: {
+function WeekCell({ day, tech, appts, canDrag, onDrop, onPick, onError, onOpen }: {
   day: Date; tech: Technician; appts: Appointment[]; canDrag: boolean; onDrop: DropFn
-  onPick: (d: Date) => void; onError: (msg: string) => void
+  onPick: (d: Date) => void; onError: (msg: string) => void; onOpen: (a: Appointment) => void
 }) {
   // Moving keeps the appointment's time of day; a new job takes the first free slot.
   const drop = useDropTarget(canDrag, (drag) => {
@@ -284,8 +291,9 @@ function WeekCell({ day, tech, appts, canDrag, onDrop, onPick, onError }: {
             key={a.appointment_id}
             draggable={drag}
             onDragStart={drag ? (e) => { e.stopPropagation(); startDrag(e, apptDrag(a)) } : undefined}
+            onClick={(e) => { e.stopPropagation(); onOpen(a) }}
             title={apptTitle(a, drag)}
-            className={`rounded px-1.5 py-0.5 text-[11px] leading-tight text-white truncate ${priorityBg(a.priority)} ${doneClass(a)} ${drag ? "cursor-grab active:cursor-grabbing" : ""}`}
+            className={`rounded px-1.5 py-0.5 text-[11px] leading-tight text-white truncate hover:ring-2 hover:ring-foreground/40 ${priorityBg(a.priority)} ${doneClass(a)} ${drag ? "cursor-grab active:cursor-grabbing" : ""}`}
           >
             <span className="font-semibold">{isDone(a.job_status) ? "✓ " : ""}{format(parseISO(a.start_time), "h:mm")}</span>{" "}
             {a.job_status === "EN_ROUTE" || a.job_status === "IN_PROGRESS" ? <span className="font-semibold">[{STATUS_LABEL[a.job_status]}] </span> : null}
@@ -297,9 +305,9 @@ function WeekCell({ day, tech, appts, canDrag, onDrop, onPick, onError }: {
   )
 }
 
-function WeekView({ date, appointments, technicians, canDrag, onDrop, onPick, onError }: {
+function WeekView({ date, appointments, technicians, canDrag, onDrop, onPick, onError, onOpen }: {
   date: Date; appointments: Appointment[]; technicians: Technician[]; canDrag: boolean; onDrop: DropFn
-  onPick: (d: Date) => void; onError: (msg: string) => void
+  onPick: (d: Date) => void; onError: (msg: string) => void; onOpen: (a: Appointment) => void
 }) {
   const days = eachDayOfInterval({ start: startOfWeek(date, WEEK_OPTS), end: endOfWeek(date, WEEK_OPTS) })
   const today = new Date()
@@ -316,7 +324,7 @@ function WeekView({ date, appointments, technicians, canDrag, onDrop, onPick, on
           <div key={t.technician_id} className="contents">
             <div className="text-sm truncate py-3 pr-2 border-t">{t.full_name}</div>
             {days.map((d) => (
-              <WeekCell key={d.toISOString()} day={d} tech={t} canDrag={canDrag} onDrop={onDrop} onPick={onPick} onError={onError}
+              <WeekCell key={d.toISOString()} day={d} tech={t} canDrag={canDrag} onDrop={onDrop} onPick={onPick} onError={onError} onOpen={onOpen}
                 appts={appointments
                   .filter((a) => a.technician_id === t.technician_id && isSameDay(parseISO(a.start_time), d))
                   .sort((x, y) => x.start_time.localeCompare(y.start_time))} />
@@ -404,6 +412,87 @@ function UnassignedPanel({ jobs, canDrag, calendarDroppable }: { jobs: Unassigne
   )
 }
 
+/** Click-through panel for one appointment: who, where, how to reach them, and progress. */
+function AppointmentDetails({ appt, onClose, onDayView }: { appt: Appointment; onClose: () => void; onDayView: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose() }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [onClose])
+  const start = parseISO(appt.start_time)
+  const equipment = [appt.equipment_manufacturer, appt.equipment_model, appt.equipment_type].filter(Boolean).join(" ")
+  const steps = timeline(appt.status_history)
+  const row = "grid grid-cols-[6rem_1fr] gap-2 text-sm"
+  const label = "text-muted-foreground"
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/30 print:hidden" onClick={onClose}>
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${appt.job_type} for ${appt.customer_name}`}
+        className="h-full w-full max-w-md overflow-y-auto bg-background border-l shadow-xl p-5 space-y-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">{appt.job_type}</h2>
+            <p className="text-sm text-muted-foreground">
+              {format(start, "EEE, MMM d")} · {format(start, "h:mm a")}–{format(parseISO(appt.end_time), "h:mm a")} · {appt.technician_name}
+            </p>
+          </div>
+          <Button size="icon" variant="ghost" aria-label="Close" onClick={onClose}>×</Button>
+        </div>
+        <div className="flex flex-wrap gap-1">
+          <Badge variant="outline" className={priorityBadge(appt.priority)}>{appt.priority}</Badge>
+          <Badge variant="secondary">{STATUS_LABEL[appt.job_status] ?? appt.job_status}</Badge>
+        </div>
+
+        {appt.hazard_notes && (
+          <div className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900 dark:bg-red-950/50 dark:text-red-100 dark:border-red-900">
+            <span className="font-medium">Hazard:</span> {appt.hazard_notes}
+          </div>
+        )}
+
+        <section className="space-y-2">
+          <div className={row}><span className={label}>Customer</span>
+            <Link href={`/customers/${appt.customer_id}`} className="font-medium hover:underline">{appt.customer_name}</Link></div>
+          <div className={row}><span className={label}>Phone</span>
+            {appt.primary_phone ? <a href={`tel:${appt.primary_phone.replace(/[^\d+]/g, "")}`} className="hover:underline">{appt.primary_phone}</a> : <span className={label}>—</span>}</div>
+          {appt.customer_email && <div className={row}><span className={label}>Email</span>
+            <a href={`mailto:${appt.customer_email}`} className="hover:underline break-all">{appt.customer_email}</a></div>}
+          <div className={row}><span className={label}>Address</span>
+            <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(appt.address)}`} target="_blank" rel="noopener noreferrer" className="hover:underline">{appt.address}</a></div>
+          {appt.access_notes && <div className={row}><span className={label}>Access</span><span>{appt.access_notes}</span></div>}
+        </section>
+
+        {(appt.description || equipment) && (
+          <section className="space-y-2 border-t pt-3">
+            {appt.description && <div className={row}><span className={label}>Problem</span><span>{appt.description}</span></div>}
+            {equipment && <div className={row}><span className={label}>Equipment</span><span>{equipment}</span></div>}
+          </section>
+        )}
+
+        {steps.length > 0 && (
+          <section className="border-t pt-3">
+            <p className="text-sm font-medium mb-1">Progress</p>
+            <ol className="space-y-1">
+              {steps.map((e) => (
+                <li key={e.status} className={row}><span className={label}>{STATUS_LABEL[e.status] ?? e.status}</span><span>{shortTime(e.at)}</span></li>
+              ))}
+            </ol>
+          </section>
+        )}
+
+        <div className="flex flex-wrap gap-2 border-t pt-3">
+          <Button size="sm" variant="outline" onClick={onDayView}>Open day</Button>
+          <Button asChild size="sm" variant="outline"><Link href={`/customers/${appt.customer_id}`}>Customer record</Link></Button>
+          <Button asChild size="sm" variant="outline"><Link href="/">Dispatch Board</Link></Button>
+        </div>
+      </aside>
+    </div>
+  )
+}
+
 function VisitsPanel({ visits }: { visits: AgreementVisit[] }) {
   return (
     <Card>
@@ -443,6 +532,7 @@ export default function SchedulePage() {
   const [date, setDate] = useState(() => new Date())
   const [techFilter, setTechFilter] = useState("ALL")
   const [dropError, setDropError] = useState<string | null>(null)
+  const [openId, setOpenId] = useState<string | null>(null)
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: fetchMe, retry: false })
   // Same roles POST /api/jobs allows; technicians see the calendar read-only.
   const canDrag = me?.role === "DISPATCHER" || me?.role === "OFFICE_MANAGER" || me?.role === "OWNER"
@@ -461,6 +551,9 @@ export default function SchedulePage() {
   const appointments = (query.data?.appointments ?? []).filter((a) => techFilter === "ALL" || a.technician_id === techFilter)
   const visits = query.data?.agreementVisits ?? []
   const unassigned = query.data?.unassigned ?? []
+  // Looked up by id so the panel shows fresh data after refetches (e.g. a status change).
+  const opened = query.data?.appointments.find((a) => a.appointment_id === openId) ?? null
+  const closeDetails = useCallback(() => setOpenId(null), [])
 
   const book = useMutation({
     mutationFn: async ({ drag, technicianId, start }: { drag: DragJob; technicianId: string; start: Date }) => {
@@ -550,8 +643,8 @@ export default function SchedulePage() {
           )}
           {query.isLoading && <ScheduleSkeleton />}
           {query.error && <p className="text-sm text-destructive">Failed to load schedule: {(query.error as Error).message}</p>}
-          {query.data && view === "day" && <DayView date={date} appointments={appointments} technicians={technicians} canDrag={canDrag} onDrop={onDrop} />}
-          {query.data && view === "week" && <WeekView date={date} appointments={appointments} technicians={technicians} canDrag={canDrag} onDrop={onDrop} onPick={openDay} onError={setDropError} />}
+          {query.data && view === "day" && <DayView date={date} appointments={appointments} technicians={technicians} canDrag={canDrag} onDrop={onDrop} onOpen={(a) => setOpenId(a.appointment_id)} />}
+          {query.data && view === "week" && <WeekView date={date} appointments={appointments} technicians={technicians} canDrag={canDrag} onDrop={onDrop} onPick={openDay} onError={setDropError} onOpen={(a) => setOpenId(a.appointment_id)} />}
           {query.data && view === "month" && <MonthView date={date} appointments={appointments} visits={visits} onPick={openDay} />}
         </CardContent>
       </Card>
@@ -569,6 +662,14 @@ export default function SchedulePage() {
           </>
         )}
       </div>
+
+      {opened && (
+        <AppointmentDetails
+          appt={opened}
+          onClose={closeDetails}
+          onDayView={() => { closeDetails(); openDay(parseISO(opened.start_time)) }}
+        />
+      )}
     </div>
   )
 }

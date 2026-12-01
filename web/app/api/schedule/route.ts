@@ -34,9 +34,9 @@ export async function GET(req: Request) {
       `SELECT
          a.appointment_id, a.job_id, a.technician_id, a.time_range, a.status AS appointment_status,
          lower(a.time_range) AS start_time, upper(a.time_range) AS end_time,
-         j.job_type, j.priority, j.status AS job_status, j.equipment_id,
-         c.name AS customer_name, c.customer_id,
-         sl.address,
+         j.job_type, j.description, j.priority, j.status AS job_status, j.equipment_id,
+         c.name AS customer_name, c.customer_id, c.primary_phone, c.email AS customer_email,
+         sl.address, sl.access_notes, sl.hazard_notes,
          tu.full_name AS technician_name,
          e.equipment_type, e.manufacturer AS equipment_manufacturer, e.model AS equipment_model,
          (SELECT json_agg(json_build_object('status', h.new_status, 'at', h.at) ORDER BY h.at)
