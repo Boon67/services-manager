@@ -4,6 +4,8 @@
  * Banner across the top of every page for the office manager and owner when
  * something that protects the business isn't working (lib/health.ts).
  * Errors always show; warnings can be hidden for the browser session.
+ * Setup reminders (SETUP_KEYS) aren't bannered; the sidebar shows them as a
+ * dot on the Settings icon and the Settings page lists them.
  */
 
 import { useEffect, useState } from "react"
@@ -16,7 +18,11 @@ interface Problem { key: string; level: "error" | "warning"; title: string; deta
 
 const HIDDEN_KEY = "sm-hidden-warnings"
 
-export function HealthBanner() {
+/** Things that were never set up (not failures). Shown as a dot on the Settings nav icon instead of a banner. */
+export const SETUP_KEYS = ["offsite.off", "email.off"]
+
+/** Current health problems, for the office manager and owner. */
+export function useHealthProblems(): Problem[] {
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: fetchMe, retry: false })
   const allowed = me?.role === "OWNER" || me?.role === "OFFICE_MANAGER"
   const { data } = useQuery({
@@ -29,6 +35,13 @@ export function HealthBanner() {
     enabled: allowed,
     refetchInterval: 5 * 60_000,
   })
+  return allowed ? data?.problems ?? [] : []
+}
+
+export function HealthBanner() {
+  const { data: me } = useQuery({ queryKey: ["me"], queryFn: fetchMe, retry: false })
+  const allowed = me?.role === "OWNER" || me?.role === "OFFICE_MANAGER"
+  const problems = useHealthProblems()
   const [hidden, setHidden] = useState<string[]>([])
   useEffect(() => {
     try { setHidden(JSON.parse(sessionStorage.getItem(HIDDEN_KEY) ?? "[]")) } catch { /* ignore */ }
@@ -39,7 +52,7 @@ export function HealthBanner() {
     sessionStorage.setItem(HIDDEN_KEY, JSON.stringify(next))
   }
 
-  const shown = (data?.problems ?? []).filter((p) => p.level === "error" || !hidden.includes(p.key))
+  const shown = problems.filter((p) => !SETUP_KEYS.includes(p.key) && (p.level === "error" || !hidden.includes(p.key)))
   if (!allowed || shown.length === 0) return null
   return (
     <div className="print:hidden">

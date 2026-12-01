@@ -10,6 +10,8 @@ import { HelpLink } from "@/components/help-link"
 import { EmailSettingsCard } from "@/components/email-settings"
 import { useQuery } from "@tanstack/react-query"
 import { AlertSettingsCard } from "@/components/alert-settings"
+import { SETUP_KEYS, useHealthProblems } from "@/components/health-banner"
+import Link from "next/link"
 
 export const dynamic = "force-dynamic"
 
@@ -36,6 +38,7 @@ export default function SettingsPage() {
   const { data: company, error } = useCompany()
   const [form, setForm] = useState<Form | null>(null)
   const [saved, setSaved] = useState(false)
+  const setup = useHealthProblems().filter((p) => SETUP_KEYS.includes(p.key))
 
   useEffect(() => {
     if (company && !form) setForm(toForm(company))
@@ -80,6 +83,20 @@ export default function SettingsPage() {
         </div>
         <HelpLink slug="settings" />
       </div>
+
+      {setup.length > 0 && (
+        <div role="status" className="rounded-md border border-amber-200 bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100 dark:border-amber-900 px-4 py-3 text-sm space-y-1">
+          <p className="font-medium">Still to set up</p>
+          <ul className="list-disc pl-5 space-y-1">
+            {setup.map((p) => (
+              <li key={p.key}>
+                <span className="font-medium">{p.title}.</span> {p.detail}{" "}
+                {p.href !== "/settings" && <Link href={p.href} className="underline whitespace-nowrap">Set it up</Link>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <form className="space-y-6" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
         <Card>

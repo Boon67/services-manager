@@ -13,6 +13,7 @@ import {
 import { APP_TITLE, LOGO_SRC } from "@/lib/constants"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { fetchMe, UnauthorizedError, type Me } from "@/components/user-menu"
+import { SETUP_KEYS, useHealthProblems } from "@/components/health-banner"
 
 type Role = Me["role"]
 interface NavItem { href: string; label: string; icon: LucideIcon; roles?: Role[] }
@@ -51,20 +52,23 @@ function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`)
 }
 
-function NavLink({ item, pathname, expanded }: { item: NavItem; pathname: string; expanded: boolean }) {
+function NavLink({ item, pathname, expanded, dot }: { item: NavItem; pathname: string; expanded: boolean; dot?: string }) {
   const active = isActive(pathname, item.href)
   const Icon = item.icon
   return (
     <Link
       href={item.href}
-      title={expanded ? undefined : item.label}
-      aria-label={item.label}
+      title={dot ?? (expanded ? undefined : item.label)}
+      aria-label={dot ? `${item.label} (${dot})` : item.label}
       aria-current={active ? "page" : undefined}
       className={`flex items-center gap-3 rounded-md h-10 px-3 text-sm transition-colors ${
         active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"
       }`}
     >
-      <Icon className="h-5 w-5 shrink-0" aria-hidden />
+      <span className="relative shrink-0">
+        <Icon className="h-5 w-5" aria-hidden />
+        {dot && <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-background" aria-hidden />}
+      </span>
       {expanded && <span className="truncate">{item.label}</span>}
     </Link>
   )
@@ -81,6 +85,7 @@ export function AppSidebar({ companyName }: { companyName: string | null }) {
   const bare = BARE_PATHS.includes(pathname)
   const [expanded, setExpanded] = useState(false)
   const { data: me, error } = useQuery({ queryKey: ["me"], queryFn: fetchMe, enabled: !bare, retry: false })
+  const problems = useHealthProblems()
 
   useEffect(() => {
     setExpanded(localStorage.getItem(STORAGE_KEY) === "1")
@@ -102,6 +107,8 @@ export function AppSidebar({ companyName }: { companyName: string | null }) {
   }
   const visible = (items: NavItem[]) => items.filter((i) => !i.roles || (me && i.roles.includes(me.role)))
   const admin = visible(ADMIN_NAV)
+  const setup = problems.filter((p) => SETUP_KEYS.includes(p.key))
+  const setupNote = setup.length ? setup.map((p) => p.title).join("; ") : undefined
   const title = companyName ?? APP_TITLE
 
   return (
@@ -122,7 +129,7 @@ export function AppSidebar({ companyName }: { companyName: string | null }) {
           <>
             <div className="my-2 border-t border-border" />
             {expanded && <p className="px-3 pb-1 text-xs uppercase tracking-wide text-muted-foreground">Admin</p>}
-            {admin.map((item) => <NavLink key={item.href} item={item} pathname={pathname} expanded={expanded} />)}
+            {admin.map((item) => <NavLink key={item.href} item={item} pathname={pathname} expanded={expanded} dot={item.href === "/settings" ? setupNote : undefined} />)}
           </>
         )}
       </nav>
