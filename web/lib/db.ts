@@ -1,52 +1,35 @@
 /**
  * Postgres connection helper for the Services Manager OLTP data.
  *
- * This app's business data (jobs, appointments, invoices, payments) lives in a real
- * Snowflake Postgres instance, not in native Snowflake warehouse tables. That's a
- * deliberate choice validated in an earlier spike: ACID transactions, row locks, and
- * the GIST exclusion constraint that prevents double-booking a technician are all
- * things Snowflake's own warehouse tables cannot give us. `lib/snowflake.ts`'s
- * `querySnowflake` remains available for anything that *does* want to read from
- * native Snowflake tables (e.g. a future Cortex AI or reporting page); this file is
- * for the Postgres-backed core loop.
+ * Business data (jobs, appointments, invoices, payments, users, sessions) lives in a
+ * local PostgreSQL instance on the Raspberry Pi. Postgres gives us ACID transactions,
+ * row locks, and the GIST exclusion constraint that prevents double-booking a technician.
  *
- * Credentials come from `getSecret("PG_CREDENTIALS", SecretType.PASSWORD)` — never
- * read directly from env vars — so the same code path works locally (env var
- * fallback) and in SPCS (mounted secret file). Host/port/database are not secret,
- * so they're plain environment variables declared in app.yml.
+ * Connection settings come from the environment (web/.env.local in dev, the systemd
+ * EnvironmentFile in production): DATABASE_URL, or PG_HOST / PG_PORT / PG_DATABASE /
+ * PG_USER / PG_PASSWORD. Set PG_SSL=true only when connecting to a remote server.
  */
 
 import { Pool, type QueryResultRow } from "pg"
-import { getSecret, SecretType } from "@/lib/snowflake"
 
 let pool: Pool | null = null
 
 async function getPool(): Promise<Pool> {
   if (pool) return pool
 
-  const { username, password } = getSecret("PG_CREDENTIALS", SecretType.PASSWORD)
-  const host = process.env.PG_HOST
-  const port = Number(process.env.PG_PORT ?? "5432")
-  const database = process.env.PG_DATABASE ?? "postgres"
-
-  if (!host) {
-    throw new Error("PG_HOST is not set. Declare it under environment_variables in app.yml.")
-  }
-
-  pool = new Pool({
-    host,
-    port,
-    database,
-    user: username,
-    password,
-    // Encrypted but not CA-verified against Node's trust store — matches
-    // `sslmode=require` in the psycopg2 spike that validated this instance's
-    // TLS behavior. Snowflake Postgres's cert chain isn't in Node's default
-    // trust store; this is the same posture, not a weaker one.
-    ssl: { rejectUnauthorized: false },
-    max: 10,
-    idleTimeoutMillis: 30_000,
-  })
+  const ssl = process.env.PG_SSL === "true" ? { rejectUnauthorized: false } : false
+  pool = process.env.DATABASE_URL
+    ? new Pool({ connectionString: process.env.DATABASE_URL, ssl, max: 10, idleTimeoutMillis: 30_000 })
+    : new Pool({
+        host: process.env.PG_HOST ?? "localhost",
+        port: Number(process.env.PG_PORT ?? "5432"),
+        database: process.env.PG_DATABASE ?? "services_manager",
+        user: process.env.PG_USER ?? "services_manager",
+        password: process.env.PG_PASSWORD,
+        ssl,
+        max: 10,
+        idleTimeoutMillis: 30_000,
+      })
   return pool
 }
 
@@ -63,23 +46,51 @@ export async function queryPg<T extends QueryResultRow = QueryResultRow>(
   return result.rows
 }
 
-/** Run multiple statements as a single transaction. `fn` receives a client to query on. */
-export async function withTransaction<T>(fn: (query: <R extends QueryResultRow = QueryResultRow>(sql: string, params?: unknown[]) => Promise<R[]>) => Promise<T>): Promise<T> {
+export type TxQuery = <R extends QueryResultRow = QueryResultRow>(sql: string, params?: unknown[]) => Promise<R[]>
+
+/** Postgres errors that mean "this transaction lost a race; try it again". */
+const RETRYABLE = new Set(["40P01", "40001"]) // deadlock_detected, serialization_failure
+const MAX_ATTEMPTS = 3
+
+/**
+ * Run multiple statements as a single transaction. `fn` receives a client to query on.
+ * Deadlocks and serialization failures (e.g. two dispatchers booking the same slot at
+ * once) are retried up to 3 times with a short jittered backoff, so `fn` must be safe
+ * to re-run. Exclusion-constraint overlaps (23P01) are NOT retried — callers map those
+ * to a 409.
+ */
+export async function withTransaction<T>(fn: (query: TxQuery) => Promise<T>): Promise<T> {
   const p = await getPool()
-  const client = await p.connect()
-  try {
-    await client.query("BEGIN")
-    const query = async <R extends QueryResultRow = QueryResultRow>(sql: string, params: unknown[] = []): Promise<R[]> => {
-      const result = await client.query<R>(sql, params)
-      return result.rows
+  for (let attempt = 1; ; attempt++) {
+    const client = await p.connect()
+    try {
+      await client.query("BEGIN")
+      const query: TxQuery = async <R extends QueryResultRow = QueryResultRow>(sql: string, params: unknown[] = []) => {
+        const result = await client.query<R>(sql, params)
+        return result.rows
+      }
+      const result = await fn(query)
+      await client.query("COMMIT")
+      return result
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {})
+      const code = (err as { code?: string })?.code
+      if (code && RETRYABLE.has(code) && attempt < MAX_ATTEMPTS) {
+        await new Promise((r) => setTimeout(r, 20 * attempt + Math.random() * 30))
+        continue
+      }
+      throw err
+    } finally {
+      client.release()
     }
-    const result = await fn(query)
-    await client.query("COMMIT")
-    return result
-  } catch (err) {
-    await client.query("ROLLBACK")
-    throw err
-  } finally {
-    client.release()
+  }
+}
+
+/** Drain the pool (graceful shutdown). */
+export async function closePool(): Promise<void> {
+  if (pool) {
+    const p = pool
+    pool = null
+    await p.end()
   }
 }

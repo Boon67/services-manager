@@ -1,7 +1,8 @@
 /** GET /api/technicians — list active technicians for the caller's tenant, for the assign-job UI. */
 
 import { queryPg } from "@/lib/db"
-import { requireAppUser } from "@/lib/auth"
+import { handleRouteError } from "@/lib/errors"
+import { requireAppUser, authErrorResponse } from "@/lib/auth"
 
 export const dynamic = "force-dynamic"
 
@@ -18,7 +19,8 @@ export async function GET() {
     )
     return Response.json(rows)
   } catch (e) {
-    console.error("GET /api/technicians error:", e)
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to load technicians" }, { status: 500 })
+    const authRes = authErrorResponse(e)
+    if (authRes) return authRes
+    return handleRouteError(e, "GET /api/technicians", "Failed to load technicians")
   }
 }

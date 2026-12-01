@@ -9,6 +9,7 @@
  */
 
 import { queryPg } from "@/lib/db"
+import { handleRouteError } from "@/lib/errors"
 import { requireAppUser, authErrorResponse } from "@/lib/auth"
 
 export const dynamic = "force-dynamic"
@@ -101,7 +102,6 @@ export async function GET(req: Request) {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    console.error("GET /api/schedule error:", e)
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to load schedule" }, { status: 500 })
+    return handleRouteError(e, "GET /api/schedule", "Failed to load schedule")
   }
 }

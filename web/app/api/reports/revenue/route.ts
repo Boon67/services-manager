@@ -1,5 +1,6 @@
 /** GET /api/reports/revenue — weekly revenue series + jobs by type */
 import { queryPg } from "@/lib/db"
+import { handleRouteError } from "@/lib/errors"
 import { requireAppUser, assertRole, authErrorResponse } from "@/lib/auth"
 
 export const dynamic = "force-dynamic"
@@ -14,7 +15,7 @@ export async function GET(req: Request) {
       `SELECT date_trunc('week', p.captured_at)::date AS week,
               ROUND(SUM(p.amount)::numeric, 2) AS revenue
        FROM payments p
-       WHERE p.tenant_id = $1 AND p.captured_at >= now() - ($2 || ' months')::interval
+       WHERE p.tenant_id = $1 AND p.voided_at IS NULL AND p.captured_at >= now() - ($2 || ' months')::interval
        GROUP BY 1 ORDER BY 1`,
       [user.tenantId, months],
     )
@@ -32,6 +33,6 @@ export async function GET(req: Request) {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    return Response.json({ error: e instanceof Error ? e.message : "Failed" }, { status: 500 })
+    return handleRouteError(e, "/api/reports/revenue", "Failed")
   }
 }

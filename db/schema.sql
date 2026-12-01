@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS tenants (
 CREATE TABLE IF NOT EXISTS users (
     user_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     tenant_id UUID NOT NULL REFERENCES tenants(tenant_id),
-    snowflake_username TEXT UNIQUE, -- maps the caller identity (browser SSO or PAT) to this app user
+    username TEXT UNIQUE, -- login name (matched case-insensitively); see migration 008 for auth columns
     email TEXT NOT NULL,
     full_name TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('TECHNICIAN', 'DISPATCHER', 'OFFICE_MANAGER', 'OWNER')),

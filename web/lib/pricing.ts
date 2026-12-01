@@ -10,14 +10,16 @@
  *   - Every priced line keeps a snapshot of list_price, discount_pct and
  *     agreement_id. A later price or tier change won't rewrite history.
  *
- * Tax is a flat 8% demo rate. The real tax-jurisdiction lookup is out of scope
- * for this build (see PRD FR-INV2-005 / FR-BC-016).
+ * Tax uses a single company-wide rate (Settings → tax rate), passed in by the
+ * caller. Per-jurisdiction tax lookup is out of scope.
  *
  * `query` is passed in rather than imported, so callers can run pricing inside
  * `withTransaction` (pass its `query`) or standalone (pass `queryPg`).
  */
 
-export const DEMO_TAX_RATE = 0.08
+
+import type { TxQuery } from "@/lib/db"
+import { HttpError } from "@/lib/errors"
 
 export interface LineItemInput {
   priceBookItemId?: string
@@ -56,7 +58,8 @@ export async function priceLineItems(
   customerId: string,
   serviceDate: Date,
   items: LineItemInput[],
-  query: <R>(sql: string, params?: unknown[]) => Promise<R[]>,
+  query: TxQuery,
+  taxRate = 0,
 ): Promise<PricingResult> {
   // 1-2. Find the agreement that covers the service date, plus its tier
   // discount. If somehow more than one overlaps, take the most recently
@@ -91,7 +94,7 @@ export async function priceLineItems(
     priceRows.map((p) => [p.price_book_item_id, { unitPrice: Number(p.unit_price), itemType: p.item_type }]),
   )
   const missing = ids.find((id) => !catalog.has(id))
-  if (missing) throw new Error(`Unknown price book item: ${missing}`)
+  if (missing) throw new HttpError(400, "A price book item on this order no longer exists or has been retired. Remove it and add a current item.")
 
   // 4. Price each line. Ad-hoc lines (no price-book item) have no item type,
   // so they never get the PART discount.
@@ -117,7 +120,7 @@ export async function priceLineItems(
 
   // 5. Totals.
   const subtotal = round2(lines.reduce((sum, l) => sum + l.lineTotal, 0))
-  const taxAmount = round2(subtotal * DEMO_TAX_RATE)
+  const taxAmount = round2(subtotal * taxRate)
   const total = round2(subtotal + taxAmount)
 
   return { lines, subtotal, taxAmount, total, agreementId, discountApplied }

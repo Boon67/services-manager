@@ -1,29 +1,38 @@
 import type { Metadata } from "next"
 import type React from "react"
-import { AppHeader } from "@/components/app-header"
+import { AppSidebar } from "@/components/app-sidebar"
 import { ThemeProvider } from "@/components/theme-provider"
 import { QueryProvider } from "@/components/query-provider"
 import { APP_TITLE, LOGO_SRC } from "@/lib/constants"
+import { getCompany } from "@/lib/tenant"
 import "./globals.css"
 
-export const metadata: Metadata = {
-  title: APP_TITLE,
-  description: "Scheduling, CRM, price book, and invoicing for field-service businesses.",
-  icons: { icon: LOGO_SRC },
+export const dynamic = "force-dynamic"
+
+export async function generateMetadata(): Promise<Metadata> {
+  const company = await getCompany().catch(() => null)
+  return {
+    title: company ? `${company.companyName} — ${APP_TITLE}` : APP_TITLE,
+    description: "Scheduling, CRM, price book, and invoicing for field-service businesses.",
+    icons: { icon: LOGO_SRC },
+  }
 }
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  const company = await getCompany().catch(() => null)
   return (
     <html lang="en" suppressHydrationWarning>
       <body className="antialiased">
         <ThemeProvider>
           <QueryProvider>
-            <AppHeader />
-            {children}
+            <div className="flex min-h-screen">
+              <AppSidebar companyName={company?.companyName ?? null} />
+              <div className="flex-1 min-w-0">{children}</div>
+            </div>
           </QueryProvider>
         </ThemeProvider>
       </body>

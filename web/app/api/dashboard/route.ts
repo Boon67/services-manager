@@ -5,6 +5,7 @@
  */
 
 import { queryPg } from "@/lib/db"
+import { handleRouteError } from "@/lib/errors"
 import { requireAppUser, assertRole, authErrorResponse } from "@/lib/auth"
 
 export const dynamic = "force-dynamic"
@@ -18,7 +19,7 @@ export async function GET() {
       queryPg<{ revenue: string | null }>(
         `SELECT COALESCE(SUM(p.amount), 0) AS revenue
          FROM payments p
-         WHERE p.tenant_id = $1 AND p.captured_at >= now() - interval '7 days'`,
+         WHERE p.tenant_id = $1 AND p.voided_at IS NULL AND p.captured_at >= now() - interval '7 days'`,
         [user.tenantId],
       ),
       queryPg<{ completed: string }>(
@@ -30,7 +31,7 @@ export async function GET() {
       queryPg<{ open_ar: string | null }>(
         `SELECT COALESCE(SUM(i.total - COALESCE(p.paid, 0)), 0) AS open_ar
          FROM invoices i
-         LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid FROM payments WHERE tenant_id = $1 GROUP BY invoice_id) p
+         LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid FROM payments WHERE tenant_id = $1 AND voided_at IS NULL GROUP BY invoice_id) p
            ON p.invoice_id = i.invoice_id
          WHERE i.tenant_id = $1 AND i.status IN ('SENT', 'PARTIALLY_PAID')`,
         [user.tenantId],
@@ -52,7 +53,6 @@ export async function GET() {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    console.error("GET /api/dashboard error:", e)
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to load dashboard" }, { status: 500 })
+    return handleRouteError(e, "GET /api/dashboard", "Failed to load dashboard")
   }
 }

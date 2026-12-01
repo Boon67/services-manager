@@ -1,4 +1,5 @@
 import { queryPg } from "@/lib/db"
+import { handleRouteError } from "@/lib/errors"
 import { requireAppUser, authErrorResponse } from "@/lib/auth"
 
 export const dynamic = "force-dynamic"
@@ -21,8 +22,7 @@ export async function GET(req: Request) {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    console.error("GET /api/job-notes error:", e)
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to load notes" }, { status: 500 })
+    return handleRouteError(e, "GET /api/job-notes", "Failed to load notes")
   }
 }
 
@@ -49,7 +49,6 @@ export async function POST(req: Request) {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    console.error("POST /api/job-notes error:", e)
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to add note" }, { status: 500 })
+    return handleRouteError(e, "POST /api/job-notes", "Failed to add note")
   }
 }

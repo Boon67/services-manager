@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
+import { HelpLink } from "@/components/help-link"
 
 export const dynamic = "force-dynamic"
 
@@ -336,7 +337,7 @@ export default function SchedulePage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
         <div className="space-y-3">
-          <h1 className="text-2xl font-semibold">Schedule</h1>
+          <div className="flex items-center gap-2"><h1 className="text-2xl font-semibold">Schedule</h1><HelpLink slug="schedule" /></div>
           <div className="flex gap-1">
             {(["day", "week", "month"] as View[]).map((v) => (
               <Button key={v} size="sm" variant={view === v ? "default" : "outline"} onClick={() => setView(v)} className="capitalize">

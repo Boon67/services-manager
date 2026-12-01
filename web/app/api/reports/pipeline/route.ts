@@ -1,5 +1,6 @@
 /** GET /api/reports/pipeline — maintenance visits due and agreement renewals */
 import { queryPg } from "@/lib/db"
+import { handleRouteError } from "@/lib/errors"
 import { requireAppUser, assertRole, authErrorResponse } from "@/lib/auth"
 
 export const dynamic = "force-dynamic"
@@ -42,6 +43,6 @@ export async function GET() {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    return Response.json({ error: e instanceof Error ? e.message : "Failed" }, { status: 500 })
+    return handleRouteError(e, "/api/reports/pipeline", "Failed")
   }
 }

@@ -1,0 +1,10 @@
+[Unit]
+Description=Services Manager nightly database backup
+After=postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=@APP_DIR@/deploy/backup.sh
+Nice=10
+IOSchedulingClass=idle

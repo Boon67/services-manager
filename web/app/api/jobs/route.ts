@@ -13,6 +13,8 @@
  */
 
 import { queryPg, withTransaction } from "@/lib/db"
+import { logAudit } from "@/lib/audit"
+import { handleRouteError } from "@/lib/errors"
 import { requireAppUser, assertRole, authErrorResponse } from "@/lib/auth"
 
 export const dynamic = "force-dynamic"
@@ -51,8 +53,7 @@ export async function GET() {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    console.error("GET /api/jobs error:", e)
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to load jobs" }, { status: 500 })
+    return handleRouteError(e, "GET /api/jobs", "Failed to load jobs")
   }
 }
 
@@ -151,6 +152,7 @@ export async function POST(req: Request) {
         jobId,
         user.tenantId,
       ])
+      await logAudit(user, { action: "job.schedule", entityType: "job", entityId: jobId, details: { technicianId, appointmentId: appointment[0]?.appointment_id } }, query)
       return { appointmentId: appointment[0]?.appointment_id } as const
     })
 
@@ -169,8 +171,7 @@ export async function POST(req: Request) {
         { status: 409 },
       )
     }
-    console.error("POST /api/jobs error:", e)
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to schedule job" }, { status: 500 })
+    return handleRouteError(e, "POST /api/jobs", "Failed to schedule job")
   }
 }
 
@@ -224,6 +225,7 @@ export async function PATCH(req: Request) {
         jobId,
         user.tenantId,
       ])
+      await logAudit(user, { action: "job.status", entityType: "job", entityId: jobId, details: { from: current, to: status } }, query)
       // Keep the appointment's own status in step with the job.
       const appointmentStatus: Record<string, string> = {
         EN_ROUTE: "EN_ROUTE",
@@ -249,7 +251,6 @@ export async function PATCH(req: Request) {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    console.error("PATCH /api/jobs error:", e)
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to update job status" }, { status: 500 })
+    return handleRouteError(e, "PATCH /api/jobs", "Failed to update job status")
   }
 }

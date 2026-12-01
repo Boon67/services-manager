@@ -1,5 +1,8 @@
 import { queryPg } from "@/lib/db"
-import { requireAppUser, authErrorResponse } from "@/lib/auth"
+import { handleRouteError } from "@/lib/errors"
+import { requireAppUser, assertRole, authErrorResponse } from "@/lib/auth"
+import { logAudit } from "@/lib/audit"
+import { str, oneOf, assignments } from "@/lib/validate"
 
 export const dynamic = "force-dynamic"
 
@@ -89,7 +92,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
          COALESCE(SUM(i.total - COALESCE(p.paid, 0)), 0) AS total_outstanding,
          (SELECT count(*) FROM jobs WHERE customer_id = $1 AND tenant_id = $2)::text AS job_count
        FROM invoices i
-       LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid FROM payments WHERE tenant_id = $2 GROUP BY invoice_id) p
+       LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid FROM payments WHERE tenant_id = $2 AND voided_at IS NULL GROUP BY invoice_id) p
          ON p.invoice_id = i.invoice_id
        WHERE i.customer_id = $1 AND i.tenant_id = $2 AND i.status <> 'VOID'`,
       [customerId, user.tenantId],
@@ -116,7 +119,32 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    console.error("GET /api/customers/[id] error:", e)
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to load customer" }, { status: 500 })
+    return handleRouteError(e, "GET /api/customers/[id]", "Failed to load customer")
+  }
+}
+
+/** PATCH /api/customers/:id — { name?, customerType?, primaryPhone?, email? } (dispatcher and up). */
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const user = await requireAppUser()
+    assertRole(user, ["DISPATCHER", "OFFICE_MANAGER", "OWNER"])
+    const { id } = await params
+    const b = await req.json().catch(() => ({}))
+    const set = assignments([
+      ["name", b.name === undefined ? undefined : str(b.name, "Name", { required: true, max: 160 })],
+      ["customer_type", b.customerType === undefined ? undefined : oneOf(b.customerType, "Type", ["RESIDENTIAL", "COMMERCIAL"] as const, { required: true })],
+      ["primary_phone", b.primaryPhone === undefined ? undefined : str(b.primaryPhone, "Phone", { max: 40 })],
+      ["email", b.email === undefined ? undefined : str(b.email, "Email", { max: 160 })],
+    ], 3)
+    if (!set.values.length) return Response.json({ error: "Nothing to update." }, { status: 400 })
+    const rows = await queryPg(
+      `UPDATE customers SET ${set.sql} WHERE customer_id = $1 AND tenant_id = $2 RETURNING customer_id`,
+      [id, user.tenantId, ...set.values],
+    )
+    if (!rows[0]) return Response.json({ error: "Customer not found" }, { status: 404 })
+    await logAudit(user, { action: "customer.update", entityType: "customer", entityId: id, details: b })
+    return Response.json({ ok: true })
+  } catch (e) {
+    return handleRouteError(e, "PATCH /api/customers/[id]", "Failed to update customer")
   }
 }

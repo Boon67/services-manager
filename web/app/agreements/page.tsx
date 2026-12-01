@@ -7,6 +7,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
+import { TierManager } from "@/components/tier-manager"
+import { HelpLink } from "@/components/help-link"
 export const dynamic = "force-dynamic"
 
 interface Tier {
@@ -153,6 +155,7 @@ function CreateAgreementCard({ tiers, customers, onCreated }: { tiers: Tier[]; c
 export default function AgreementsPage() {
   const queryClient = useQueryClient()
   const [showForm, setShowForm] = useState(false)
+  const [showTiers, setShowTiers] = useState(false)
   const tiersQuery = useQuery({ queryKey: ["agreement-tiers"], queryFn: () => fetchJson<Tier[]>("/api/agreement-tiers") })
   const customersQuery = useQuery({ queryKey: ["customers"], queryFn: () => fetchJson<Customer[]>("/api/customers") })
   const agreementsQuery = useQuery({ queryKey: ["agreements"], queryFn: () => fetchJson<Agreement[]>("/api/agreements") })
@@ -174,10 +177,16 @@ export default function AgreementsPage() {
             Sell annual HVAC maintenance plans: scheduled tune-ups, repair discounts, and priority service for members.
           </p>
         </div>
-        <Button onClick={() => setShowForm((s) => !s)} variant={showForm ? "outline" : "default"}>
-          {showForm ? "Close" : "New agreement"}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={() => setShowTiers((s) => !s)}>{showTiers ? "Done" : "Manage tiers"}</Button>
+          <Button onClick={() => setShowForm((s) => !s)} variant={showForm ? "outline" : "default"}>
+            {showForm ? "Close" : "New agreement"}
+          </Button>
+          <HelpLink slug="agreements" />
+        </div>
       </div>
+
+      {showTiers && <TierManager />}
 
       {tiersQuery.error && <p className="text-sm text-destructive">{(tiersQuery.error as Error).message}</p>}
       <div className="grid gap-4 md:grid-cols-3">

@@ -6,30 +6,26 @@ API. Screens: My Day (job list) → Job Detail (status transitions) → Price Bo
 (read-only lookup). Invoicing/payment capture is intentionally left to the web
 console (dispatcher/office role), not duplicated here.
 
-## Running locally (against `npm run dev`)
+## Running against the Raspberry Pi server
+
+The app talks to the Next.js server on the Pi (see the root README). Technicians
+sign in with the username/password the owner created for them on the web
+console's **Users** page; the session token is stored in the iOS Keychain /
+Android Keystore and sent as `Authorization: Bearer <token>`.
 
 ```bash
 cd mobile
-flutter run   # pick iOS Simulator or a connected device
+flutter pub get
+flutter run --dart-define=SM_BASE_URL=http://<pi-ip>:3000
 ```
 
-Local dev is the default (no flags needed) — matches the web app's local-dev
-no-auth fallback. No `SM_PAT` needed.
+`SM_BASE_URL` only sets the default — the server address can also be edited on
+the sign-in screen. The phone must be on the same network as the Pi (plain HTTP
+is allowed for local-network addresses only; iOS will ask for Local Network
+permission on first use).
 
-## Running against the deployed SPCS app
-
-The deployed app URL is already baked into `lib/api_client.dart`
-(`deployedBaseUrl`). Run with `SM_USE_DEPLOYED=true` and the demo
-technician's Programmatic Access Token:
-
-```bash
-flutter run --dart-define=SM_USE_DEPLOYED=true --dart-define=SM_PAT="$(cat /tmp/sm_mobile_pat.txt)"
-```
-
-The token is never committed to source — it's read at build/run time only.
-The deployed endpoint and this exact flow (PAT header → caller's-rights OAuth
-resolution → real Postgres query) have already been validated end-to-end via
-curl against the live app.
+Accounts with a temporary password (new users, or after an owner reset) are
+asked to choose a new password right after signing in.
 
 ## iOS Simulator prerequisite
 

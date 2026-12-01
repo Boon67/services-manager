@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ChartTooltip, formatTick, getYAxisWidth } from "@/components/chart-utils"
+import { HelpLink } from "@/components/help-link"
 
 export const dynamic = "force-dynamic"
 
@@ -138,8 +139,8 @@ export default function DashboardPage() {
   return (
     <main className="p-6 max-w-6xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold">Dashboard</h1>
-        <p className="text-sm text-muted-foreground">Revenue and performance metrics for Apex HVAC.</p>
+        <div className="flex items-center gap-2"><h1 className="text-2xl font-semibold">Dashboard</h1><HelpLink slug="dashboard" /></div>
+        <p className="text-sm text-muted-foreground">Revenue and performance metrics.</p>
       </div>
 
       {kpis.error && <ErrorText error={kpis.error} />}

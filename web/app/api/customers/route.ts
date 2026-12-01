@@ -6,6 +6,7 @@
  */
 
 import { queryPg, withTransaction } from "@/lib/db"
+import { handleRouteError } from "@/lib/errors"
 import { requireAppUser, assertRole, authErrorResponse } from "@/lib/auth"
 
 export const dynamic = "force-dynamic"
@@ -36,8 +37,7 @@ export async function GET() {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    console.error("GET /api/customers error:", e)
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to load customers" }, { status: 500 })
+    return handleRouteError(e, "GET /api/customers", "Failed to load customers")
   }
 }
 
@@ -90,7 +90,6 @@ export async function POST(req: Request) {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    console.error("POST /api/customers error:", e)
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to create customer" }, { status: 500 })
+    return handleRouteError(e, "POST /api/customers", "Failed to create customer")
   }
 }

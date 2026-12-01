@@ -1,12 +1,15 @@
 {
-  "name": "snowflake-nextjs-app",
+  "name": "services-manager",
   "version": "0.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "test": "vitest run"
+    "build": "next build && cp -r .next/static .next/standalone/.next/static && cp -r public .next/standalone/public",
+    "start": "node .next/standalone/server.js",
+    "test": "vitest run --passWithNoTests",
+    "migrate": "node scripts/migrate.cjs",
+    "seed": "tsx scripts/seed.ts",
+    "user": "tsx scripts/user-admin.ts"
   },
   "dependencies": {
     "@radix-ui/react-separator": "^1.1.15",
@@ -23,7 +26,6 @@
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "recharts": "^3.11.3",
-    "snowflake-sdk": "^3.1.0",
     "tailwind-merge": "^3.6.0",
     "tailwindcss": "^4.3.3"
   },
@@ -32,10 +34,10 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
-    "@types/snowflake-sdk": "^1.6.24",
     "smol-toml": "^1.7.1",
     "typescript": "^7.0.2",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.10",
+    "tsx": "^4.20.0"
   },
   "overrides": {
     "axios": "^1.16.1",

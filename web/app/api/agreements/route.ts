@@ -1,4 +1,5 @@
 import { queryPg, withTransaction } from "@/lib/db"
+import { handleRouteError } from "@/lib/errors"
 import { requireAppUser, assertRole, authErrorResponse } from "@/lib/auth"
 
 export const dynamic = "force-dynamic"
@@ -38,8 +39,7 @@ export async function GET(req: Request) {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    console.error("GET /api/agreements error:", e)
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to load agreements" }, { status: 500 })
+    return handleRouteError(e, "GET /api/agreements", "Failed to load agreements")
   }
 }
 
@@ -139,7 +139,6 @@ export async function POST(req: Request) {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    console.error("POST /api/agreements error:", e)
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to create agreement" }, { status: 500 })
+    return handleRouteError(e, "POST /api/agreements", "Failed to create agreement")
   }
 }

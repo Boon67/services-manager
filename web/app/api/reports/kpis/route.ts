@@ -1,5 +1,6 @@
 /** GET /api/reports/kpis?range=this_month&compare=last_month */
 import { queryPg } from "@/lib/db"
+import { handleRouteError } from "@/lib/errors"
 import { requireAppUser, assertRole, authErrorResponse } from "@/lib/auth"
 
 export const dynamic = "force-dynamic"
@@ -39,7 +40,7 @@ export async function GET(req: Request) {
         COUNT(DISTINCT j.job_id) FILTER (WHERE j.status IN ('COMPLETED','INVOICED') AND j.updated_at::date BETWEEN $2 AND $3) AS job_count,
         COUNT(DISTINCT j.job_id) FILTER (WHERE j.status IN ('COMPLETED','INVOICED') AND j.updated_at::date BETWEEN $4 AND $5) AS prior_job_count
       FROM jobs j
-      FULL OUTER JOIN payments p ON p.tenant_id = j.tenant_id
+      FULL OUTER JOIN (SELECT * FROM payments WHERE voided_at IS NULL) p ON p.tenant_id = j.tenant_id
       WHERE COALESCE(j.tenant_id, p.tenant_id) = $1`
     const kpi = (await queryPg(kpiSql, [user.tenantId, range.from, range.to, compare.from, compare.to]))[0] as Record<string, string>
 
@@ -69,6 +70,6 @@ export async function GET(req: Request) {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    return Response.json({ error: e instanceof Error ? e.message : "Failed" }, { status: 500 })
+    return handleRouteError(e, "/api/reports/kpis", "Failed")
   }
 }

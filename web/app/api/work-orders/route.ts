@@ -17,12 +17,24 @@
  * See DEMO_STATUS.md.
  */
 
-import { withTransaction, queryPg } from "@/lib/db"
+import { withTransaction, queryPg, type TxQuery } from "@/lib/db"
+import { logAudit } from "@/lib/audit"
+import { handleRouteError } from "@/lib/errors"
 import { requireAppUser, assertRole, authErrorResponse } from "@/lib/auth"
+import { getTaxRate } from "@/lib/tenant"
+import { priceLineItems, type PricedLine } from "@/lib/pricing"
 
 export const dynamic = "force-dynamic"
 
-const DEMO_TAX_RATE = 0.08
+
+async function insertLine(query: TxQuery, workOrderId: string, tenantId: string, li: PricedLine) {
+  await query(
+    `INSERT INTO work_order_line_items
+       (work_order_id, tenant_id, price_book_item_id, description, quantity, unit_price, line_total, list_price, discount_pct, agreement_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    [workOrderId, tenantId, li.priceBookItemId, li.description, li.quantity, li.unitPrice, li.lineTotal, li.listPrice, li.discountPct, li.agreementId],
+  )
+}
 
 /** Data-URL PNGs from the mobile pad are ~20-80 KB; cap well above that. */
 const MAX_SIGNATURE_BYTES = 500_000
@@ -50,12 +62,6 @@ function isValidLine(li: LineItemInput): boolean {
   )
 }
 
-function computeTotals(lineItems: LineItemInput[]) {
-  const subtotal = Math.round(lineItems.reduce((sum, li) => sum + li.quantity * li.unitPrice, 0) * 100) / 100
-  const taxAmount = Math.round(subtotal * DEMO_TAX_RATE * 100) / 100
-  const total = Math.round((subtotal + taxAmount) * 100) / 100
-  return { subtotal, taxAmount, total }
-}
 
 interface LineItemInput {
   priceBookItemId?: string
@@ -106,8 +112,7 @@ export async function GET(req: Request) {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    console.error("GET /api/work-orders error:", e)
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to load work orders" }, { status: 500 })
+    return handleRouteError(e, "GET /api/work-orders", "Failed to load work orders")
   }
 }
 
@@ -137,7 +142,9 @@ export async function POST(req: Request) {
       return Response.json({ error: `Cannot create a work order for a ${jobRows[0].status.toLowerCase()} job.` }, { status: 409 })
     }
 
-    const { subtotal, taxAmount, total } = computeTotals(lineItems)
+    // Price-book lines are re-priced server-side, with any active agreement's member discount.
+    const priced = await priceLineItems(user.tenantId, customerId, new Date(), lineItems, queryPg, await getTaxRate())
+    const { subtotal, taxAmount, total } = priced
 
     const workOrderId = await withTransaction(async (query) => {
       // Derive the next number from the highest existing suffix, not a row
@@ -165,12 +172,8 @@ export async function POST(req: Request) {
       )
       const newWorkOrderId = woRows[0]?.work_order_id
 
-      for (const li of lineItems) {
-        await query(
-          `INSERT INTO work_order_line_items (work_order_id, tenant_id, price_book_item_id, description, quantity, unit_price, line_total)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [newWorkOrderId, user.tenantId, li.priceBookItemId ?? null, li.description, li.quantity, li.unitPrice, Math.round(li.quantity * li.unitPrice * 100) / 100],
-        )
+      for (const li of priced.lines) {
+        await insertLine(query, newWorkOrderId, user.tenantId, li)
       }
 
       return newWorkOrderId
@@ -180,8 +183,7 @@ export async function POST(req: Request) {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    console.error("POST /api/work-orders error:", e)
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to create work order" }, { status: 500 })
+    return handleRouteError(e, "POST /api/work-orders", "Failed to create work order")
   }
 }
 
@@ -201,8 +203,8 @@ export async function PATCH(req: Request) {
       return Response.json({ error: "workOrderId and action are required" }, { status: 400 })
     }
 
-    const existingRows = await queryPg<{ status: string; work_order_number: string }>(
-      "SELECT status, work_order_number FROM work_orders WHERE work_order_id = $1 AND tenant_id = $2",
+    const existingRows = await queryPg<{ status: string; work_order_number: string; customer_id: string }>(
+      "SELECT status, work_order_number, customer_id FROM work_orders WHERE work_order_id = $1 AND tenant_id = $2",
       [workOrderId, user.tenantId],
     )
     const existing = existingRows[0]
@@ -224,7 +226,8 @@ export async function PATCH(req: Request) {
       if (!lineItems.every(isValidLine)) {
         return Response.json({ error: "Each line needs a description, a positive quantity and a non-negative price" }, { status: 400 })
       }
-      const { subtotal, taxAmount, total } = computeTotals(lineItems)
+      const priced = await priceLineItems(user.tenantId, existing.customer_id, new Date(), lineItems, queryPg, await getTaxRate())
+      const { subtotal, taxAmount, total } = priced
 
       const updated = await withTransaction(async (query) => {
         const tenantRows = await query<{ company_name: string }>("SELECT company_name FROM tenants WHERE tenant_id = $1", [
@@ -241,12 +244,8 @@ export async function PATCH(req: Request) {
         )
         if (!woRows[0]) return false
         await query("DELETE FROM work_order_line_items WHERE work_order_id = $1 AND tenant_id = $2", [workOrderId, user.tenantId])
-        for (const li of lineItems) {
-          await query(
-            `INSERT INTO work_order_line_items (work_order_id, tenant_id, price_book_item_id, description, quantity, unit_price, line_total)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-            [workOrderId, user.tenantId, li.priceBookItemId ?? null, li.description, li.quantity, li.unitPrice, Math.round(li.quantity * li.unitPrice * 100) / 100],
-          )
+        for (const li of priced.lines) {
+          await insertLine(query, workOrderId, user.tenantId, li)
         }
         return true
       })
@@ -267,6 +266,7 @@ export async function PATCH(req: Request) {
          RETURNING work_order_id`,
         [signatureImage, approvedByName.trim(), workOrderId, user.tenantId],
       )
+      if (rows[0]) await logAudit(user, { action: "work_order.approve", entityType: "work_order", entityId: workOrderId, details: { signedBy: approvedByName.trim() } })
       return rows[0] ? Response.json({ ok: true }) : alreadyFinal
     }
 
@@ -277,6 +277,7 @@ export async function PATCH(req: Request) {
          RETURNING work_order_id`,
         [workOrderId, user.tenantId],
       )
+      if (rows[0]) await logAudit(user, { action: "work_order.decline", entityType: "work_order", entityId: workOrderId })
       return rows[0] ? Response.json({ ok: true }) : alreadyFinal
     }
 
@@ -284,7 +285,6 @@ export async function PATCH(req: Request) {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    console.error("PATCH /api/work-orders error:", e)
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to update work order" }, { status: 500 })
+    return handleRouteError(e, "PATCH /api/work-orders", "Failed to update work order")
   }
 }

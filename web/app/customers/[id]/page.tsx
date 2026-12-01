@@ -3,7 +3,9 @@
 import { useState } from "react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { AddLocationForm, EditCustomerForm, EquipmentForm } from "@/components/customer-forms"
+import { HelpLink } from "@/components/help-link"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -70,20 +72,28 @@ function StatusBadge({ status }: { status: string }) {
   )
 }
 
-function EquipmentTab({ locations }: { locations: Location[] }) {
-  if (locations.length === 0) return <p className="text-sm text-muted-foreground">No service locations.</p>
+function EquipmentTab({ customerId, locations, onChange }: { customerId: string; locations: Location[]; onChange: () => void }) {
+  const [addingTo, setAddingTo] = useState<string | null>(null)
+  const [editing, setEditing] = useState<string | null>(null)
+  const [addingLocation, setAddingLocation] = useState(false)
+  const done = () => { setAddingTo(null); setEditing(null); setAddingLocation(false); onChange() }
   return (
     <div className="space-y-6">
+      {locations.length === 0 && <p className="text-sm text-muted-foreground">No service locations.</p>}
       {locations.map((loc) => (
         <Card key={loc.location_id}>
           <CardHeader>
-            <CardTitle className="text-base">{loc.address}</CardTitle>
+            <CardTitle className="text-base flex items-center justify-between gap-2">
+              {loc.address}
+              <Button size="sm" variant="outline" onClick={() => { setEditing(null); setAddingTo(loc.location_id) }}>Add equipment</Button>
+            </CardTitle>
             <CardDescription>
               {loc.access_notes && <span className="block">Access: {loc.access_notes}</span>}
               {loc.hazard_notes && <span className="block text-amber-600 dark:text-amber-400">⚠ {loc.hazard_notes}</span>}
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-3">
+            {addingTo === loc.location_id && <EquipmentForm locationId={loc.location_id} onDone={done} onCancel={() => setAddingTo(null)} />}
             <Table>
               <TableHeader>
                 <TableRow>
@@ -91,8 +101,12 @@ function EquipmentTab({ locations }: { locations: Location[] }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {loc.equipment.map((e) => (
+                {loc.equipment.map((e) => editing === e.equipment_id ? (
                   <TableRow key={e.equipment_id}>
+                    <TableCell colSpan={9}><EquipmentForm initial={e} onDone={done} onCancel={() => setEditing(null)} /></TableCell>
+                  </TableRow>
+                ) : (
+                  <TableRow key={e.equipment_id} className="cursor-pointer" title="Click to edit" onClick={() => { setAddingTo(null); setEditing(e.equipment_id) }}>
                     <TableCell className="font-medium">{e.equipment_type}</TableCell>
                     <TableCell>{[e.manufacturer, e.model].filter(Boolean).join(" ") || "—"}</TableCell>
                     <TableCell className="text-xs">{e.serial_number ?? "—"}</TableCell>
@@ -128,6 +142,11 @@ function EquipmentTab({ locations }: { locations: Location[] }) {
           </CardContent>
         </Card>
       ))}
+      {addingLocation ? (
+        <Card><CardContent className="pt-6"><AddLocationForm customerId={customerId} onDone={done} onCancel={() => setAddingLocation(false)} /></CardContent></Card>
+      ) : (
+        <Button variant="outline" size="sm" onClick={() => setAddingLocation(true)}>Add service location</Button>
+      )}
     </div>
   )
 }
@@ -218,7 +237,10 @@ const tabs = [{ key: "equipment", label: "Equipment" }, { key: "history", label:
 export default function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>()
   const [tab, setTab] = useState<(typeof tabs)[number]["key"]>("equipment")
+  const qc = useQueryClient()
+  const [editingCustomer, setEditingCustomer] = useState(false)
   const { data, error, isLoading } = useQuery({ queryKey: ["customer", id], queryFn: () => fetchCustomer(id) })
+  const refresh = () => qc.invalidateQueries({ queryKey: ["customer", id] })
 
   if (isLoading) {
     return (
@@ -254,9 +276,14 @@ export default function CustomerDetailPage() {
     <main className="p-6 max-w-6xl mx-auto space-y-6">
       <Link href="/customers" className="text-sm text-muted-foreground hover:underline">← All Customers</Link>
 
+      {editingCustomer ? (
+        <EditCustomerForm customer={customer} onCancel={() => setEditingCustomer(false)} onDone={() => { setEditingCustomer(false); refresh() }} />
+      ) : (
       <div>
         <div className="flex items-center gap-2">
           <h1 className="text-2xl font-semibold">{customer.name}</h1>
+          <Button size="sm" variant="ghost" onClick={() => setEditingCustomer(true)}>Edit</Button>
+          <span className="ml-auto"><HelpLink slug="customers" /></span>
           <Badge variant={customer.customer_type === "COMMERCIAL" ? "default" : "secondary"}>
             {customer.customer_type === "COMMERCIAL" ? "Commercial" : "Residential"}
           </Badge>
@@ -266,6 +293,7 @@ export default function CustomerDetailPage() {
           {[customer.primary_phone, customer.email].filter(Boolean).join(" · ")}
         </p>
       </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-4">
         {stats.map((s) => (
@@ -286,7 +314,7 @@ export default function CustomerDetailPage() {
         ))}
       </div>
 
-      {tab === "equipment" && <EquipmentTab locations={data.locations} />}
+      {tab === "equipment" && <EquipmentTab customerId={customer.customer_id} locations={data.locations} onChange={refresh} />}
       {tab === "history" && <HistoryTab jobs={data.recentJobs} />}
       {tab === "agreements" && <AgreementsTab agreements={data.agreements} />}
     </main>

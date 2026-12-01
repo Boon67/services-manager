@@ -1,18 +1,20 @@
 /**
  * Deterministic seed generator for the Services Manager HVAC demo.
- * Usage: npx tsx scripts/seed.ts [--reset]
+ * Usage: npm run seed                      # only into an empty database
+ *        npm run seed -- --reset --yes      # WIPES ALL DATA, then seeds the demo
+ *
+ * Demo/evaluation only. Production installs start empty and use the /setup wizard.
  *
  * Generates 55 customers, 90 equipment, 200+ jobs, 15 agreements, etc.
  * Uses a seeded PRNG so the exact same data is produced every run.
  * Anchored to 2026-11-15 so dates don't age out.
  */
 
-import { readFileSync } from "fs"
-import { homedir } from "os"
-import { join } from "path"
-import { resolve4 } from "dns"
-import { lookup } from "dns/promises"
+import { createRequire } from "module"
 import { Client } from "pg"
+import { hashPassword, generateTempPassword } from "../lib/password"
+
+const { pgConfig } = createRequire(__filename)("./pg-config.cjs")
 
 // ── Seeded PRNG (mulberry32) ──────────────────────────────────────────
 function mulberry32(seed: number) {
@@ -125,27 +127,9 @@ const TIERS = [
   { name: "Bronze", visits: 1, discount: 5, price: 119, diag: false, noOT: false, priority: true, order: 3 },
 ]
 
-// ── DB connection (same pattern as provision-pg.cjs) ──────────────────
+// ── DB connection (DATABASE_URL / PG_* from web/.env.local) ───────────
 async function connect(): Promise<Client> {
-  const svc = readFileSync(join(homedir(), ".pg_service.conf"), "utf8")
-  const section = svc.split(/^\[/m).find((s) => s.startsWith("services_manager_pg]"))!
-  const host = section.match(/^host=(.+)$/m)![1].trim()
-  const caPath = section.match(/^sslrootcert=(.+)$/m)?.[1].trim()
-  const pgpass = readFileSync(join(homedir(), ".pgpass"), "utf8")
-  const entry = pgpass.split("\n").map((l) => l.split(":")).find((p) => p[0] === host && p[3] === "application")!
-
-  let resolved: string
-  try { await lookup(host); resolved = host } catch {
-    resolved = await new Promise<string>((ok, fail) => resolve4(host, { ttl: false }, (e, a) => e ? fail(e) : ok(a[0] as string)))
-  }
-
-  const c = new Client({
-    host: resolved, port: 5432, database: "postgres", user: "application",
-    password: entry.slice(4).join(":"),
-    ssl: caPath
-      ? { ca: readFileSync(caPath, "utf8"), rejectUnauthorized: true, servername: host }
-      : { rejectUnauthorized: false, servername: host },
-  })
+  const c = new Client(pgConfig())
   await c.connect()
   return c
 }
@@ -156,10 +140,17 @@ const RESET = process.argv.includes("--reset")
 async function main() {
   const c = await connect()
   try {
-    // Check if already seeded
-    const existing = await c.query("SELECT count(*)::int AS n FROM customers")
-    if (existing.rows[0].n > 50 && !RESET) {
-      console.log(`Already seeded (${existing.rows[0].n} customers). Pass --reset to re-seed.`)
+    // Never seed over real data by accident.
+    const existing = await c.query("SELECT count(*)::int AS n FROM tenants")
+    if (existing.rows[0].n > 0 && !RESET) {
+      console.error("This database already has a company. Refusing to seed demo data.")
+      console.error("To WIPE EVERYTHING and load the demo instead: npm run seed -- --reset --yes")
+      process.exitCode = 1
+      return
+    }
+    if (RESET && !process.argv.includes("--yes")) {
+      console.error("--reset deletes ALL data (customers, invoices, users...). Re-run with --reset --yes to confirm.")
+      process.exitCode = 1
       return
     }
 
@@ -170,8 +161,9 @@ async function main() {
       for (const t of [
         "job_status_history", "job_notes", "agreement_visits", "payments",
         "invoice_line_items", "invoices", "work_order_line_items", "work_orders",
-        "appointments", "jobs", "equipment", "service_agreements", "agreement_tiers",
-        "price_book_items", "service_locations", "customers", "technicians", "users", "tenants",
+        "appointments", "jobs", "sessions", "equipment", "service_agreements", "agreement_tiers",
+        "price_book_items", "service_locations", "customers", "technicians", "audit_log", "login_attempts",
+        "users", "tenants",
       ]) {
         await c.query(`DELETE FROM ${t}`)
       }
@@ -179,26 +171,34 @@ async function main() {
 
     // ── Tenant ──
     const tenantId = (await c.query(
-      `INSERT INTO tenants (company_name, subdomain, plan_tier) VALUES ('Apex HVAC', 'apex-hvac', 'STARTER') RETURNING tenant_id`
+      `INSERT INTO tenants (company_name, is_primary, tax_rate_pct, phone, email, address_line1, city, state, postal_code, invoice_footer)
+       VALUES ('Apex HVAC', true, 8, '(217) 555-0142', 'office@apexhvac.demo', '1200 Commerce Dr', 'Springfield', 'IL', '62704',
+               'Thank you for your business! Questions about this invoice? Call (217) 555-0142.')
+       RETURNING tenant_id`
     )).rows[0].tenant_id
     console.log(`tenant: ${tenantId}`)
 
     // ── Users ──
     const userDefs = [
-      { sf: "DEPLOY_USER", email: "ray@apexhvac.demo", name: "Ray Fontaine", role: "OWNER" },
-      { sf: "DEMO_DISPATCHER", email: "dana@apexhvac.demo", name: "Dana Whitcombe", role: "DISPATCHER" },
-      { sf: "DEMO_OFFICE_MGR", email: "carmen@apexhvac.demo", name: "Carmen Reyes", role: "OFFICE_MANAGER" },
-      { sf: "SERVICES_MANAGER_TECH_DEMO", email: "marcus@apexhvac.demo", name: "Marcus Nguyen", role: "TECHNICIAN" },
-      { sf: "DEMO_TECH_2", email: "sofia@apexhvac.demo", name: "Sofia Reyes", role: "TECHNICIAN" },
-      { sf: "DEMO_TECH_3", email: "wyatt@apexhvac.demo", name: "Wyatt Brooks", role: "TECHNICIAN" },
-      { sf: "DEMO_TECH_4", email: "lena@apexhvac.demo", name: "Lena Park", role: "TECHNICIAN" },
-      { sf: "DEMO_TECH_5", email: "carlos@apexhvac.demo", name: "Carlos Mendez", role: "TECHNICIAN" },
+      { sf: "ray", email: "ray@apexhvac.demo", name: "Ray Fontaine", role: "OWNER" },
+      { sf: "dana", email: "dana@apexhvac.demo", name: "Dana Whitcombe", role: "DISPATCHER" },
+      { sf: "carmen", email: "carmen@apexhvac.demo", name: "Carmen Reyes", role: "OFFICE_MANAGER" },
+      { sf: "marcus", email: "marcus@apexhvac.demo", name: "Marcus Nguyen", role: "TECHNICIAN" },
+      { sf: "sofia", email: "sofia@apexhvac.demo", name: "Sofia Reyes", role: "TECHNICIAN" },
+      { sf: "wyatt", email: "wyatt@apexhvac.demo", name: "Wyatt Brooks", role: "TECHNICIAN" },
+      { sf: "lena", email: "lena@apexhvac.demo", name: "Lena Park", role: "TECHNICIAN" },
+      { sf: "carlos", email: "carlos@apexhvac.demo", name: "Carlos Mendez", role: "TECHNICIAN" },
     ]
+    // All demo users share one password: SEED_PASSWORD if set, else a random one
+    // printed at the end. Change or reset them from the Users page afterwards.
+    const demoPassword = process.env.SEED_PASSWORD || generateTempPassword()
+    const demoHash = await hashPassword(demoPassword)
     const users: { id: string; name: string; role: string }[] = []
     for (const u of userDefs) {
       const r = await c.query(
-        `INSERT INTO users (tenant_id, snowflake_username, email, full_name, role) VALUES ($1,$2,$3,$4,$5) RETURNING user_id`,
-        [tenantId, u.sf, u.email, u.name, u.role],
+        `INSERT INTO users (tenant_id, username, email, full_name, role, password_hash, password_changed_at)
+         VALUES ($1,$2,$3,$4,$5,$6, now()) RETURNING user_id`,
+        [tenantId, u.sf, u.email, u.name, u.role, demoHash],
       )
       users.push({ id: r.rows[0].user_id, name: u.name, role: u.role })
     }
@@ -331,7 +331,7 @@ async function main() {
     const agreements: { id: string; custId: string; tierIdx: number; status: string; start: Date; end: Date }[] = []
     for (let i = 0; i < 15; i++) {
       const tierIdx = i < 5 ? 0 : i < 11 ? 1 : 2
-      const status = i < 12 ? "ACTIVE" : i < 14 ? "EXPIRED" : "PENDING_RENEWAL"
+      const status: string = i < 12 ? "ACTIVE" : i < 14 ? "EXPIRED" : "PENDING_RENEWAL"
       const startMonthsAgo = status === "EXPIRED" ? between(14, 18) : between(2, 10)
       const start = daysAgo(startMonthsAgo * 30)
       const end = new Date(start.getTime() + 365 * 86400000)
@@ -531,18 +531,18 @@ async function main() {
 
         // Payment
         if (invStatus === "PAID") {
-          const methods = ["CARD","CARD","CARD","CHECK","CHECK","CASH","MOCK"]
+          const methods = ["CARD","CARD","CARD","CHECK","CHECK","CASH","ACH"]
           await c.query(
-            `INSERT INTO payments (tenant_id, invoice_id, amount, payment_method, captured_at)
-             VALUES ($1,$2,$3,$4,$5)`,
-            [tenantId, invId, total, pick(methods), toTs(daysAgo(daysBack - between(0, 3)))],
+            `INSERT INTO payments (tenant_id, invoice_id, amount, payment_method, captured_at, received_on, recorded_by)
+             VALUES ($1,$2,$3,$4,$5,$5::timestamptz::date,$6)`,
+            [tenantId, invId, total, pick(methods), toTs(daysAgo(daysBack - between(0, 3))), ownerUserId],
           )
         } else if (invStatus === "PARTIALLY_PAID") {
           const partial = round2(total * 0.6)
           await c.query(
-            `INSERT INTO payments (tenant_id, invoice_id, amount, payment_method, captured_at)
-             VALUES ($1,$2,$3,$4,$5)`,
-            [tenantId, invId, partial, pick(["CARD","CHECK"]), toTs(daysAgo(daysBack - 1))],
+            `INSERT INTO payments (tenant_id, invoice_id, amount, payment_method, captured_at, received_on, recorded_by)
+             VALUES ($1,$2,$3,$4,$5,$5::timestamptz::date,$6)`,
+            [tenantId, invId, partial, pick(["CARD","CHECK"]), toTs(daysAgo(daysBack - 1)), ownerUserId],
           )
         }
       }
@@ -675,6 +675,9 @@ async function main() {
     `)
     const { paid_total, payment_total } = fin.rows[0]
     console.log(`Financial check: invoices marked PAID total $${paid_total}, payments total $${payment_total}`)
+
+    console.log(`\nDemo logins (${userDefs.map((u) => u.sf).join(", ")}) all use password: ${demoPassword}`)
+    console.log("Owner login is 'ray'. Change it from Account → Change password.")
 
   } catch (e) {
     await c.query("ROLLBACK").catch(() => {})

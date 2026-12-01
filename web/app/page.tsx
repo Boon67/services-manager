@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { HelpLink } from "@/components/help-link"
 
 export const dynamic = "force-dynamic"
 
@@ -258,8 +259,8 @@ export default function DispatchBoardPage() {
     <main className="p-6 max-w-6xl mx-auto space-y-6">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Dispatch Board</h1>
-          <p className="text-sm text-muted-foreground">Apex HVAC — log, assign, and reschedule service jobs.</p>
+          <div className="flex items-center gap-2"><h1 className="text-2xl font-semibold">Dispatch Board</h1><HelpLink slug="dispatch-board" /></div>
+          <p className="text-sm text-muted-foreground">Log, assign, and reschedule service jobs.</p>
         </div>
         <Button variant={showNewJob ? "outline" : "default"} onClick={() => setShowNewJob(!showNewJob)}>
           {showNewJob ? "Close" : "New job"}

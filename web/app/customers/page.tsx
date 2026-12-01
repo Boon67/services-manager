@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { HelpLink } from "@/components/help-link"
 
 export const dynamic = "force-dynamic"
 
@@ -140,8 +141,8 @@ export default function CustomersPage() {
     <main className="p-6 max-w-6xl mx-auto space-y-6">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Customers</h1>
-          <p className="text-sm text-muted-foreground">Apex HVAC customer records and service locations.</p>
+          <div className="flex items-center gap-2"><h1 className="text-2xl font-semibold">Customers</h1><HelpLink slug="customers" /></div>
+          <p className="text-sm text-muted-foreground">Customer records and service locations.</p>
         </div>
         <Button variant={showForm ? "outline" : "default"} onClick={() => setShowForm(!showForm)}>
           {showForm ? "Close" : "New customer"}

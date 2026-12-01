@@ -1,4 +1,5 @@
 import { withTransaction } from "@/lib/db"
+import { handleRouteError } from "@/lib/errors"
 import { requireAppUser, assertRole, authErrorResponse } from "@/lib/auth"
 
 export const dynamic = "force-dynamic"
@@ -35,6 +36,6 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to cancel agreement" }, { status: 500 })
+    return handleRouteError(e, "/api/agreements/[id]/cancel", "Failed to cancel agreement")
   }
 }

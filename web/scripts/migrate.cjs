@@ -1,47 +1,25 @@
-// Run all migrations in db/migrations/ against the live Postgres instance.
-// Reads connection from ~/.pg_service.conf + ~/.pgpass (the [services_manager_pg] entry).
-// Falls back to public DNS if the local resolver hasn't propagated the host yet.
+// Create the schema (first run only) and apply all migrations in db/migrations/.
+// Connection comes from DATABASE_URL / PG_* in web/.env.local (see scripts/pg-config.cjs).
 // Usage: node scripts/migrate.cjs
 const fs = require("fs")
-const os = require("os")
 const path = require("path")
-const dns = require("dns").promises
 const { Client } = require("pg")
+const { pgConfig } = require("./pg-config.cjs")
 
-const migrationsDir = path.join(__dirname, "..", "..", "db", "migrations")
-
-const svc = fs.readFileSync(path.join(os.homedir(), ".pg_service.conf"), "utf8")
-const section = svc.split(/^\[/m).find((s) => s.startsWith("services_manager_pg]"))
-if (!section) throw new Error("No [services_manager_pg] in ~/.pg_service.conf")
-const host = section.match(/^host=(.+)$/m)[1].trim()
-const caPath = section.match(/^sslrootcert=(.+)$/m)?.[1].trim()
-const entry = fs
-  .readFileSync(path.join(os.homedir(), ".pgpass"), "utf8")
-  .split("\n")
-  .map((l) => l.split(":"))
-  .find((p) => p[0] === host && p[3] === "application")
-if (!entry) throw new Error("No application entry in ~/.pgpass for " + host)
-
-async function resolveHost(name) {
-  try { await dns.lookup(name); return name } catch {
-    try {
-      const r = new dns.Resolver(); r.setServers(["8.8.8.8", "1.1.1.1"])
-      return (await r.resolve4(name))[0]
-    } catch {
-      // Last resort: try the DESCRIBE output from Snowflake if public DNS also fails
-      throw new Error(`Cannot resolve ${name} via local or public DNS. Wait a few minutes or check the instance.`)
-    }
-  }
-}
+const dbDir = path.join(__dirname, "..", "..", "db")
+const migrationsDir = path.join(dbDir, "migrations")
 
 ;(async () => {
-  const c = new Client({
-    host: await resolveHost(host), port: 5432, database: "postgres", user: "application",
-    password: entry.slice(4).join(":"),
-    ssl: caPath ? { ca: fs.readFileSync(caPath, "utf8"), rejectUnauthorized: true, servername: host } : { rejectUnauthorized: false, servername: host },
-  })
+  const c = new Client(pgConfig())
   await c.connect()
   try {
+    // Fresh database: create the canonical schema before applying migrations.
+    const hasSchema = (await c.query("SELECT to_regclass('public.tenants') IS NOT NULL AS ok")).rows[0].ok
+    if (!hasSchema) {
+      console.log("empty database — applying db/schema.sql...")
+      await c.query(fs.readFileSync(path.join(dbDir, "schema.sql"), "utf8"))
+    }
+
     // Create a migrations tracking table if not exists
     await c.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
       filename TEXT PRIMARY KEY, applied_at TIMESTAMPTZ DEFAULT now()

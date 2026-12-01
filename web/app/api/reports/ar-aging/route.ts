@@ -1,5 +1,6 @@
 /** GET /api/reports/ar-aging — open AR broken into 30/60/90+ day buckets */
 import { queryPg } from "@/lib/db"
+import { handleRouteError } from "@/lib/errors"
 import { requireAppUser, assertRole, authErrorResponse } from "@/lib/auth"
 
 export const dynamic = "force-dynamic"
@@ -22,7 +23,7 @@ export async function GET() {
          SELECT i.total - COALESCE(p.paid, 0) AS balance,
                 (CURRENT_DATE - i.created_at::date) AS age_days
          FROM invoices i
-         LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid FROM payments WHERE tenant_id = $1 GROUP BY invoice_id) p
+         LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid FROM payments WHERE tenant_id = $1 AND voided_at IS NULL GROUP BY invoice_id) p
            ON p.invoice_id = i.invoice_id
          WHERE i.tenant_id = $1 AND i.status IN ('SENT', 'PARTIALLY_PAID')
        ) sub`,
@@ -39,6 +40,6 @@ export async function GET() {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    return Response.json({ error: e instanceof Error ? e.message : "Failed" }, { status: 500 })
+    return handleRouteError(e, "/api/reports/ar-aging", "Failed")
   }
 }

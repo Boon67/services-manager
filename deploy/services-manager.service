@@ -1,0 +1,25 @@
+# systemd unit for the Services Manager web app. Installed by deploy/setup-pi.sh,
+# which substitutes @USER@ and @APP_DIR@.
+[Unit]
+Description=Services Manager (Apex HVAC) web app
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@APP_DIR@/web/.next/standalone
+EnvironmentFile=@APP_DIR@/web/.env.local
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=5
+# Keep the Pi responsive if something runs away.
+MemoryMax=1G
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

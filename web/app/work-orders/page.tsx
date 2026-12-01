@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { HelpLink } from "@/components/help-link"
 
 export const dynamic = "force-dynamic"
 
@@ -205,7 +206,7 @@ export default function WorkOrdersPage() {
   return (
     <main className="p-6 max-w-5xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold">Work Orders</h1>
+        <div className="flex items-center gap-2"><h1 className="text-2xl font-semibold">Work Orders</h1><HelpLink slug="work-orders" /></div>
         <p className="text-sm text-muted-foreground">
           Customer approval (drawn signature) happens in person on the technician&apos;s phone — not built here. This
           is a good-practice signature capture, not a lawyer-reviewed e-signature-compliance implementation.

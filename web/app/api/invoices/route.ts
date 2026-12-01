@@ -8,16 +8,19 @@
  *                        client-supplied lines are ignored.
  *                      - Otherwise the client supplies lines; price-book lines are
  *                        re-priced from the price book server-side.
- *                      Tax is a flat 8% demo rate — the real tax-jurisdiction lookup
+ *                      Tax uses the company rate from Settings — the real tax-jurisdiction lookup
  *                      is out of scope for this build (see PRD FR-INV2-005 / FR-BC-016).
  */
 
 import { withTransaction, queryPg } from "@/lib/db"
+import { logAudit } from "@/lib/audit"
+import { handleRouteError } from "@/lib/errors"
 import { requireAppUser, assertRole, authErrorResponse } from "@/lib/auth"
+import { getTaxRate } from "@/lib/tenant"
+import { priceLineItems } from "@/lib/pricing"
 
 export const dynamic = "force-dynamic"
 
-const DEMO_TAX_RATE = 0.08
 
 interface LineItemInput {
   priceBookItemId?: string
@@ -49,7 +52,7 @@ export async function GET() {
        JOIN customers c ON c.customer_id = i.customer_id
        JOIN jobs j ON j.job_id = i.job_id
        LEFT JOIN work_orders w ON w.work_order_id = i.work_order_id
-       LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid FROM payments WHERE tenant_id = $1 GROUP BY invoice_id) p
+       LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid FROM payments WHERE tenant_id = $1 AND voided_at IS NULL GROUP BY invoice_id) p
          ON p.invoice_id = i.invoice_id
        WHERE i.tenant_id = $1
        ORDER BY i.created_at DESC`,
@@ -59,8 +62,7 @@ export async function GET() {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    console.error("GET /api/invoices error:", e)
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to load invoices" }, { status: 500 })
+    return handleRouteError(e, "GET /api/invoices", "Failed to load invoices")
   }
 }
 
@@ -142,27 +144,17 @@ export async function POST(req: Request) {
         )
         if (!valid) return { error: "Each line needs a description, a positive quantity and a non-negative price", status: 400 }
 
-        // Never trust a client price for a price-book item.
-        const ids = lineItems.map((li) => li.priceBookItemId).filter((id): id is string => !!id)
-        const priceRows = ids.length
-          ? await query<{ price_book_item_id: string; unit_price: string }>(
-              `SELECT price_book_item_id, unit_price FROM price_book_items
-               WHERE tenant_id = $1 AND is_active AND price_book_item_id = ANY($2::uuid[])`,
-              [user.tenantId, ids],
-            )
-          : []
-        const prices = new Map(priceRows.map((p) => [p.price_book_item_id, Number(p.unit_price)]))
-        if (ids.some((id) => !prices.has(id))) return { error: "Unknown price book item", status: 400 }
-
-        lines = lineItems.map((li) => ({
-          price_book_item_id: li.priceBookItemId ?? null,
-          description: li.description.trim(),
-          quantity: li.quantity,
-          unit_price: li.priceBookItemId ? prices.get(li.priceBookItemId)! : li.unitPrice,
+        // Never trust a client price for a price-book item; member discounts apply to parts.
+        const priced = await priceLineItems(user.tenantId, job.customer_id, new Date(), lineItems, query, await getTaxRate())
+        lines = priced.lines.map((l) => ({
+          price_book_item_id: l.priceBookItemId,
+          description: l.description,
+          quantity: l.quantity,
+          unit_price: l.unitPrice,
         }))
-        subtotal = round2(lines.reduce((sum, l) => sum + l.quantity * l.unit_price, 0))
-        taxAmount = round2(subtotal * DEMO_TAX_RATE)
-        total = round2(subtotal + taxAmount)
+        subtotal = priced.subtotal
+        taxAmount = priced.taxAmount
+        total = priced.total
       }
 
       // Derive the next number from the highest existing suffix, not a row
@@ -197,6 +189,7 @@ export async function POST(req: Request) {
         jobId,
         user.tenantId,
       ])
+      await logAudit(user, { action: "invoice.create", entityType: "invoice", entityId: invoiceId, details: { invoiceNumber, jobId, total } }, query)
       return { invoiceId, invoiceNumber, subtotal, taxAmount, total, fromWorkOrder: !!workOrder }
     })
 
@@ -207,7 +200,6 @@ export async function POST(req: Request) {
   } catch (e) {
     const authResponse = authErrorResponse(e)
     if (authResponse) return authResponse
-    console.error("POST /api/invoices error:", e)
-    return Response.json({ error: e instanceof Error ? e.message : "Failed to create invoice" }, { status: 500 })
+    return handleRouteError(e, "POST /api/invoices", "Failed to create invoice")
   }
 }
