@@ -20,7 +20,6 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
   late String _status;
   bool _updating = false;
   String? _error;
-  Equipment? _equipment;
   List<JobNote> _notes = [];
   bool _loadingExtra = true;
   final _noteCtrl = TextEditingController();
@@ -48,20 +47,11 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
   Future<void> _loadExtra() async {
     setState(() => _loadingExtra = true);
     try {
-      // Load equipment if the job references one
-      if (widget.job.equipmentId != null) {
-        final eqRaw = await apiClient.get("/api/equipment?customerId=${widget.job.jobId.substring(0, 8)}") as List<dynamic>;
-        // The equipment list may not filter by exact job; find by equipmentId
-        // Actually, we need to query all equipment for this customer. The API
-        // doesn't expose a by-id endpoint yet, so we'll look in the full list.
-        // For now, skip equipment loading if the response is large. The customer
-        // detail page on the web shows the full equipment view.
-      }
       // Load notes
       final notesRaw = await apiClient.get("/api/job-notes?jobId=${widget.job.jobId}") as List<dynamic>;
       setState(() => _notes = notesRaw.map((n) => JobNote.fromJson(n as Map<String, dynamic>)).toList());
     } catch (_) {
-      // Non-critical — the screen still works without notes/equipment
+      // Non-critical — the screen still works without notes
     } finally {
       if (mounted) setState(() => _loadingExtra = false);
     }
@@ -115,8 +105,6 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Can't place calls on this device. Number: $phone")));
     }
   }
-
-  Color _conditionColor(String c) => switch (c) { "GREEN" => Colors.green, "YELLOW" => Colors.amber, "RED" => Colors.red, _ => Colors.grey };
 
   @override
   Widget build(BuildContext context) {

@@ -184,7 +184,7 @@ class _JobPhotosSectionState extends State<JobPhotosSection> {
                   child: Stack(fit: StackFit.expand, children: [
                     Image.network(apiClient.url("/api/photos/${p["photo_id"]}/file?size=thumb"),
                         headers: apiClient.authHeaders, fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const ColoredBox(color: Colors.black12, child: Icon(Icons.broken_image))),
+                        errorBuilder: (_, _, _) => const ColoredBox(color: Colors.black12, child: Icon(Icons.broken_image))),
                     Positioned(
                       left: 0, right: 0, bottom: 0,
                       child: Container(
@@ -258,7 +258,7 @@ class _PhotoDetailsSheetState extends State<_PhotoDetailsSheet> {
           ),
           const SizedBox(height: 12),
           DropdownButtonFormField<String?>(
-            value: _equipmentId,
+            initialValue: _equipmentId,
             isExpanded: true,
             decoration: const InputDecoration(labelText: "Equipment", border: OutlineInputBorder()),
             items: [
