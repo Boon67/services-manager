@@ -1,0 +1,37 @@
+/** GET /api/reports/revenue — weekly revenue series + jobs by type */
+import { queryPg } from "@/lib/db"
+import { requireAppUser, assertRole, authErrorResponse } from "@/lib/auth"
+
+export const dynamic = "force-dynamic"
+
+export async function GET(req: Request) {
+  try {
+    const user = await requireAppUser()
+    assertRole(user, ["OFFICE_MANAGER", "OWNER"])
+    const months = Number(new URL(req.url).searchParams.get("months") ?? "6")
+
+    const weekly = await queryPg(
+      `SELECT date_trunc('week', p.captured_at)::date AS week,
+              ROUND(SUM(p.amount)::numeric, 2) AS revenue
+       FROM payments p
+       WHERE p.tenant_id = $1 AND p.captured_at >= now() - ($2 || ' months')::interval
+       GROUP BY 1 ORDER BY 1`,
+      [user.tenantId, months],
+    )
+
+    const byType = await queryPg(
+      `SELECT j.job_type, COUNT(*)::int AS count
+       FROM jobs j
+       WHERE j.tenant_id = $1 AND j.status IN ('COMPLETED','INVOICED')
+         AND j.updated_at >= now() - ($2 || ' months')::interval
+       GROUP BY 1 ORDER BY count DESC`,
+      [user.tenantId, months],
+    )
+
+    return Response.json({ weekly, byType })
+  } catch (e) {
+    const authResponse = authErrorResponse(e)
+    if (authResponse) return authResponse
+    return Response.json({ error: e instanceof Error ? e.message : "Failed" }, { status: 500 })
+  }
+}

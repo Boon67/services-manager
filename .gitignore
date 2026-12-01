@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+.next/
+web/output/
+
+# Build artifacts
+mobile/build/
+mobile/.dart_tool/
+mobile/ios/Pods/
+mobile/ios/.symlinks/
+mobile/android/.gradle/
+*.tsbuildinfo
+
+# Environment and secrets
+.env*
+!.env.example
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Snowflake / CoCo
+.snowflake/cortex/
+snowflake.log
+
+# Flutter
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/.packages
+
+# Scripts output
+web/scripts/*.cjs.map

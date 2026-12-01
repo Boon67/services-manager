@@ -1,0 +1,48 @@
+version: 2
+
+name: SERVICES_MANAGER
+database: SERVICES_MANAGER_APP
+schema: CORE
+query_warehouse: COMPUTE_WH
+
+label: "Services Manager"
+description: "Field-service scheduling, CRM, price book, and invoicing for Apex HVAC (demo)."
+icon: "public/icon.svg"
+
+install:
+  commands:
+    - ["npm", "ci", "--include=dev"]
+
+build:
+  commands:
+    - ["npm", "run", "build"]
+    - ["cp", "-r", ".next/static", ".next/standalone/.next/static"]
+    - ["cp", "-r", "public", ".next/standalone/public"]
+    - ["rm", "-rf", "node_modules"]
+
+run:
+  command: ["node", ".next/standalone/server.js"]
+
+secrets:
+  - name: PG_CREDENTIALS
+    secret: SERVICES_MANAGER_APP.CORE.PG_CREDENTIALS_SECRET
+
+environment_variables:
+  - name: PG_HOST
+    value: "rvq6gb74d5fnlmztirermcayuy.sfsenorthamerica-tboon-aws2.us-west-2.aws.postgres.snowflake.app"
+  - name: PG_PORT
+    value: "5432"
+  - name: PG_DATABASE
+    value: "postgres"
+
+external_access_integrations:
+  - services_manager_pg_eai
+
+ignore:
+  - node_modules
+  - .env*
+  - __pycache__
+  - "*.pyc"
+  - .next
+  - .git
+  - snowflake.log
