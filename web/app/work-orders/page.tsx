@@ -218,7 +218,7 @@ export default function WorkOrdersPage() {
   )
 
   return (
-    <main className="p-6 max-w-5xl mx-auto space-y-6">
+    <main className="p-4 max-w-5xl mx-auto space-y-4">
       <div>
         <div className="flex items-center gap-2"><h1 className="text-2xl font-semibold">Work Orders</h1><HelpLink slug="work-orders" /></div>
         <p className="text-sm text-muted-foreground">

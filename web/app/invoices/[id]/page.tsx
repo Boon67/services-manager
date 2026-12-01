@@ -98,8 +98,8 @@ export default function InvoicePrintPage({ params }: { params: Promise<{ id: str
     },
   })
 
-  if (error) return <main className="p-6"><p className="text-sm text-destructive">{(error as Error).message}</p></main>
-  if (!inv || !company) return <main className="p-6 text-sm text-muted-foreground">Loading…</main>
+  if (error) return <main className="p-4"><p className="text-sm text-destructive">{(error as Error).message}</p></main>
+  if (!inv || !company) return <main className="p-4 text-sm text-muted-foreground">Loading…</main>
 
   const issued = new Date(inv.sent_at ?? inv.created_at)
   const due = addDays(issued, company.paymentTermsDays)
@@ -110,7 +110,7 @@ export default function InvoicePrintPage({ params }: { params: Promise<{ id: str
   const anyNonTaxable = inv.lines.some((l) => !l.taxable)
 
   return (
-    <main className="p-6 max-w-3xl mx-auto print:p-0 print:max-w-none">
+    <main className="p-4 max-w-3xl mx-auto print:p-0 print:max-w-none">
       <div className="flex gap-2 mb-6 print:hidden">
         <Button variant="outline" size="sm" asChild><Link href="/invoices">← Invoices</Link></Button>
         <Button size="sm" variant="outline" onClick={() => window.print()}>Print</Button>

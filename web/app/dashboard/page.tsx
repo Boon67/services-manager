@@ -137,7 +137,7 @@ export default function DashboardPage() {
   const weekly = revenue.data?.weekly ?? []
 
   return (
-    <main className="p-6 max-w-6xl mx-auto space-y-6">
+    <main className="p-4 max-w-6xl mx-auto space-y-4">
       <div>
         <div className="flex items-center gap-2"><h1 className="text-2xl font-semibold">Dashboard</h1><HelpLink slug="dashboard" /></div>
         <p className="text-sm text-muted-foreground">Revenue and performance metrics.</p>
@@ -173,7 +173,7 @@ export default function DashboardPage() {
 
       {alerts.length > 0 && (
         <Card>
-          <CardContent className="pt-6 flex flex-wrap items-center gap-2">
+          <CardContent className="pt-4 flex flex-wrap items-center gap-2">
             <span className="text-sm font-medium mr-2">Needs attention:</span>
             {alerts.map((a) => <Badge key={a.label} variant={a.tone}>{a.label}</Badge>)}
           </CardContent>

@@ -44,7 +44,7 @@ function AccountForm() {
   }
 
   return (
-    <main className="p-6 max-w-md mx-auto space-y-6">
+    <main className="p-4 max-w-md mx-auto space-y-4">
       <div>
         <div className="flex items-center gap-2"><h1 className="text-2xl font-semibold">Account</h1><HelpLink slug="account" /></div>
         {me && <p className="text-sm text-muted-foreground">{me.fullName} · {me.username} · {me.role.replace("_", " ").toLowerCase()}</p>}

@@ -603,7 +603,7 @@ export default function SchedulePage() {
     : format(date, "MMMM yyyy")
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
         <div className="space-y-3">
           <div className="flex items-center gap-2"><h1 className="text-2xl font-semibold">Schedule</h1><HelpLink slug="schedule" /></div>
@@ -633,7 +633,7 @@ export default function SchedulePage() {
       </div>
 
       <Card>
-        <CardContent className="pt-6">
+        <CardContent className="pt-4">
           {book.isPending && <p className="text-sm text-muted-foreground mb-2">Saving…</p>}
           {dropError && (
             <div role="alert" className="mb-3 flex items-start justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -649,7 +649,7 @@ export default function SchedulePage() {
         </CardContent>
       </Card>
 
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-2">
         {query.isLoading ? (
           <>
             <Skeleton className="h-48 w-full" />

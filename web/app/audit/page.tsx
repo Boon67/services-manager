@@ -108,12 +108,12 @@ export default function AuditPage() {
   })
 
   if (me && me.role !== "OWNER") {
-    return <main className="p-6"><p className="text-sm text-destructive">Only the owner can view the audit log.</p></main>
+    return <main className="p-4"><p className="text-sm text-destructive">Only the owner can view the audit log.</p></main>
   }
   const rows = table.rows
 
   return (
-    <main className="p-6 max-w-6xl mx-auto space-y-6">
+    <main className="p-4 max-w-6xl mx-auto space-y-4">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Audit log</h1>

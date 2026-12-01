@@ -17,7 +17,7 @@ export default async function HelpArticlePage({ params }: { params: Promise<{ sl
   const audience = article.roles.length === 4 ? "Everyone" : article.roles.map((r) => ROLE_LABEL[r]).join(", ")
 
   return (
-    <main className="p-6 max-w-3xl mx-auto space-y-6">
+    <main className="p-4 max-w-3xl mx-auto space-y-4">
       <div className="flex items-center justify-between gap-3 print:hidden">
         <Link href="/help" className="text-sm text-muted-foreground hover:underline">← Help center</Link>
         {article.page && (

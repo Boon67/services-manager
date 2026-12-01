@@ -64,10 +64,10 @@ export default function SettingsPage() {
   })
 
   if (me && me.role !== "OWNER") {
-    return <main className="p-6"><p className="text-sm text-destructive">Only the owner can change company settings.</p></main>
+    return <main className="p-4"><p className="text-sm text-destructive">Only the owner can change company settings.</p></main>
   }
-  if (error) return <main className="p-6"><p className="text-sm text-destructive">{(error as Error).message}</p></main>
-  if (!form) return <main className="p-6 text-sm text-muted-foreground">Loading…</main>
+  if (error) return <main className="p-4"><p className="text-sm text-destructive">{(error as Error).message}</p></main>
+  if (!form) return <main className="p-4 text-sm text-muted-foreground">Loading…</main>
 
   const f = (k: keyof CompanySettings) => ({
     value: form[k],
@@ -75,7 +75,7 @@ export default function SettingsPage() {
   })
 
   return (
-    <main className="p-6 max-w-3xl mx-auto space-y-6">
+    <main className="p-4 max-w-3xl mx-auto space-y-4">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Settings</h1>

@@ -526,7 +526,7 @@ export default function InvoicesPage() {
   }
 
   return (
-    <main className="p-6 max-w-5xl mx-auto space-y-6">
+    <main className="p-4 max-w-5xl mx-auto space-y-4">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Invoices</h1>

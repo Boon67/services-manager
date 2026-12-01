@@ -263,7 +263,7 @@ export default function DispatchBoardPage() {
   const jobs = table.rows
 
   return (
-    <main className="p-6 max-w-6xl mx-auto space-y-6">
+    <main className="p-4 max-w-6xl mx-auto space-y-4">
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2"><h1 className="text-2xl font-semibold">Dispatch Board</h1><HelpLink slug="dispatch-board" /></div>

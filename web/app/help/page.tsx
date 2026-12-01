@@ -22,7 +22,7 @@ export default function HelpCenterPage() {
   }, [me, q, showAll])
 
   return (
-    <main className="p-6 max-w-4xl mx-auto space-y-6">
+    <main className="p-4 max-w-4xl mx-auto space-y-4">
       <div>
         <h1 className="text-2xl font-semibold">Help center</h1>
         <p className="text-sm text-muted-foreground">
@@ -71,7 +71,7 @@ export default function HelpCenterPage() {
       })}
 
       <Card>
-        <CardContent className="pt-6 text-sm text-muted-foreground">
+        <CardContent className="pt-4 text-sm text-muted-foreground">
           Still stuck? See <Link href="/help/troubleshooting" className="text-primary underline">Troubleshooting and FAQ</Link>, or ask your office manager or the owner.
         </CardContent>
       </Card>

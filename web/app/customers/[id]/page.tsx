@@ -169,7 +169,7 @@ function EquipmentTab({ customerId, locations, onChange }: { customerId: string;
         </Card>
       ))}
       {addingLocation ? (
-        <Card><CardContent className="pt-6"><AddLocationForm customerId={customerId} onDone={done} onCancel={() => setAddingLocation(false)} /></CardContent></Card>
+        <Card><CardContent className="pt-4"><AddLocationForm customerId={customerId} onDone={done} onCancel={() => setAddingLocation(false)} /></CardContent></Card>
       ) : (
         <Button variant="outline" size="sm" onClick={() => setAddingLocation(true)}>Add service location</Button>
       )}
@@ -194,7 +194,7 @@ function HistoryTab({ jobs }: { jobs: Job[] }) {
   const h = (label: string, key: string) => <SortableHead label={label} sortKey={key} sort={table.sort} onSort={table.toggleSort} />
   return (
     <Card>
-      <CardContent className="pt-6">
+      <CardContent className="pt-4">
         <TableToolbar search={table.search} onSearch={table.setSearch} placeholder="Search job history…" shown={table.rows.length} total={table.total}>
           <FilterSelect label="Status" value={statusFilter} onChange={setStatusFilter}
             options={[...new Set(jobs.map((j) => j.status))].map((v) => ({ value: v, label: v.toLowerCase().replace("_", " ") }))} />
@@ -288,7 +288,7 @@ export default function CustomerDetailPage() {
 
   if (isLoading) {
     return (
-      <main className="p-6 max-w-6xl mx-auto space-y-6">
+      <main className="p-4 max-w-6xl mx-auto space-y-4">
         <Skeleton className="h-8 w-64" />
         <div className="grid gap-4 sm:grid-cols-4">
           {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-24" />)}
@@ -300,7 +300,7 @@ export default function CustomerDetailPage() {
 
   if (error || !data) {
     return (
-      <main className="p-6 max-w-6xl mx-auto space-y-4">
+      <main className="p-4 max-w-6xl mx-auto space-y-4">
         <Link href="/customers" className="text-sm text-muted-foreground hover:underline">← All Customers</Link>
         <p className="text-sm text-destructive">{(error as Error)?.message ?? "Customer not found"}</p>
       </main>
@@ -317,7 +317,7 @@ export default function CustomerDetailPage() {
   ]
 
   return (
-    <main className="p-6 max-w-6xl mx-auto space-y-6">
+    <main className="p-4 max-w-6xl mx-auto space-y-4">
       <Link href="/customers" className="text-sm text-muted-foreground hover:underline">← All Customers</Link>
 
       {editingCustomer ? (
@@ -360,7 +360,7 @@ export default function CustomerDetailPage() {
 
       {tab === "equipment" && <EquipmentTab customerId={customer.customer_id} locations={data.locations} onChange={refresh} />}
       {tab === "photos" && (
-        <Card><CardContent className="pt-6"><PhotoGallery scope={{ customerId: customer.customer_id }} locations={data.locations} title="All photos" /></CardContent></Card>
+        <Card><CardContent className="pt-4"><PhotoGallery scope={{ customerId: customer.customer_id }} locations={data.locations} title="All photos" /></CardContent></Card>
       )}
       {tab === "history" && <HistoryTab jobs={data.recentJobs} />}
       {tab === "agreements" && <AgreementsTab agreements={data.agreements} />}

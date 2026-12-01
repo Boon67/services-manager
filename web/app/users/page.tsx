@@ -100,11 +100,11 @@ export default function UsersPage() {
   })
 
   if (me && me.role !== "OWNER") {
-    return <main className="p-6"><p className="text-sm text-destructive">Only the owner can manage users.</p></main>
+    return <main className="p-4"><p className="text-sm text-destructive">Only the owner can manage users.</p></main>
   }
 
   return (
-    <main className="p-6 max-w-6xl mx-auto space-y-6">
+    <main className="p-4 max-w-6xl mx-auto space-y-4">
       <div>
         <div className="flex items-center gap-2"><h1 className="text-2xl font-semibold">Users</h1><HelpLink slug="users" /></div>
         <p className="text-sm text-muted-foreground">Create logins, change roles, deactivate accounts and reset passwords.</p>
@@ -112,7 +112,7 @@ export default function UsersPage() {
 
       {secret && (
         <Card className="border-amber-500">
-          <CardContent className="pt-6 flex flex-wrap items-center gap-3">
+          <CardContent className="pt-4 flex flex-wrap items-center gap-3">
             <span className="text-sm">
               Temporary password for <b>{secret.username}</b>:{" "}
               <code className="px-2 py-1 rounded bg-muted font-mono">{secret.password}</code>
