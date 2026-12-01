@@ -22,6 +22,9 @@ Environment=NODE_ENV=production
 ExecStart=/usr/bin/node --require ./client-ip.cjs server.js
 Restart=on-failure
 RestartSec=5
+# Node exits 143 on SIGTERM (systemctl stop/restart, e.g. during an update).
+# That's a clean stop, not a crash, so don't trigger OnFailure alerts for it.
+SuccessExitStatus=143
 # Photo processing (sharp) and PDF rendering need headroom; 2 GB of the Pi's 8.
 MemoryMax=2G
 UMask=0077
