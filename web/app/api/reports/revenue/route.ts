@@ -9,13 +9,14 @@ export async function GET(req: Request) {
   try {
     const user = await requireAppUser()
     assertRole(user, ["OFFICE_MANAGER", "OWNER"])
-    const months = Number(new URL(req.url).searchParams.get("months") ?? "6")
+    const requested = Number(new URL(req.url).searchParams.get("months") ?? "6")
+    const months = Number.isInteger(requested) ? Math.min(Math.max(requested, 1), 36) : 6
 
     const weekly = await queryPg(
-      `SELECT date_trunc('week', p.captured_at)::date AS week,
+      `SELECT date_trunc('week', p.received_on)::date AS week,
               ROUND(SUM(p.amount)::numeric, 2) AS revenue
        FROM payments p
-       WHERE p.tenant_id = $1 AND p.voided_at IS NULL AND p.captured_at >= now() - ($2 || ' months')::interval
+       WHERE p.tenant_id = $1 AND p.voided_at IS NULL AND p.received_on >= CURRENT_DATE - ($2 || ' months')::interval
        GROUP BY 1 ORDER BY 1`,
       [user.tenantId, months],
     )

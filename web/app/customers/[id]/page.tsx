@@ -1,16 +1,20 @@
 "use client"
 
-import { useState } from "react"
+import { Fragment, useState } from "react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { AddLocationForm, EditCustomerForm, EquipmentForm } from "@/components/customer-forms"
 import { HelpLink } from "@/components/help-link"
+import { PhotoGallery, type Photo } from "@/components/photo-gallery"
+import { Camera } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
+import { FilterSelect, SortableHead, TableToolbar, noMatchText, useTableControls } from "@/components/data-table"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { formatDay } from "@/lib/dates"
 
 export const dynamic = "force-dynamic"
 
@@ -49,7 +53,7 @@ async function fetchCustomer(id: string): Promise<CustomerDetail> {
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
 const money = (n: number | null | undefined) => usd.format(Number(n ?? 0))
-const date = (d: string | null | undefined) => (d ? new Date(d).toLocaleDateString() : "—")
+const date = (d: string | null | undefined) => formatDay(d)
 
 const tierClass: Record<string, string> = { GOLD: "bg-amber-500 text-white", SILVER: "bg-gray-400 text-white", BRONZE: "bg-orange-500 text-white" }
 const statusClass: Record<string, string> = {
@@ -76,7 +80,13 @@ function EquipmentTab({ customerId, locations, onChange }: { customerId: string;
   const [addingTo, setAddingTo] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [addingLocation, setAddingLocation] = useState(false)
+  const [photosFor, setPhotosFor] = useState<string | null>(null)
   const done = () => { setAddingTo(null); setEditing(null); setAddingLocation(false); onChange() }
+  const { data: photos } = useQuery<Photo[]>({
+    queryKey: ["photos", `customerId=${customerId}`],
+    queryFn: async () => { const r = await fetch(`/api/photos?customerId=${customerId}`); return r.ok ? r.json() : [] },
+  })
+  const photoCount = (equipmentId: string) => photos?.filter((p) => p.equipment_id === equipmentId).length ?? 0
   return (
     <div className="space-y-6">
       {locations.length === 0 && <p className="text-sm text-muted-foreground">No service locations.</p>}
@@ -97,16 +107,17 @@ function EquipmentTab({ customerId, locations, onChange }: { customerId: string;
             <Table>
               <TableHeader>
                 <TableRow>
-                  {["Type", "Make / Model", "Serial", "Tons", "SEER/AFUE", "Refrigerant", "Installed", "Warranty", "Condition"].map((h) => <TableHead key={h}>{h}</TableHead>)}
+                  {["Type", "Make / Model", "Serial", "Tons", "SEER/AFUE", "Refrigerant", "Installed", "Warranty", "Condition", "Photos"].map((h) => <TableHead key={h}>{h}</TableHead>)}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {loc.equipment.map((e) => editing === e.equipment_id ? (
                   <TableRow key={e.equipment_id}>
-                    <TableCell colSpan={9}><EquipmentForm initial={e} onDone={done} onCancel={() => setEditing(null)} /></TableCell>
+                    <TableCell colSpan={10}><EquipmentForm initial={e} onDone={done} onCancel={() => setEditing(null)} /></TableCell>
                   </TableRow>
                 ) : (
-                  <TableRow key={e.equipment_id} className="cursor-pointer" title="Click to edit" onClick={() => { setAddingTo(null); setEditing(e.equipment_id) }}>
+                  <Fragment key={e.equipment_id}>
+                  <TableRow className="cursor-pointer" title="Click to edit" onClick={() => { setAddingTo(null); setEditing(e.equipment_id) }}>
                     <TableCell className="font-medium">{e.equipment_type}</TableCell>
                     <TableCell>{[e.manufacturer, e.model].filter(Boolean).join(" ") || "—"}</TableCell>
                     <TableCell className="text-xs">{e.serial_number ?? "—"}</TableCell>
@@ -130,11 +141,26 @@ function EquipmentTab({ customerId, locations, onChange }: { customerId: string;
                         )}
                       </div>
                     </TableCell>
+                    <TableCell>
+                      <Button size="sm" variant={photosFor === e.equipment_id ? "default" : "outline"} title="Photos of this equipment"
+                        onClick={(ev) => { ev.stopPropagation(); setPhotosFor(photosFor === e.equipment_id ? null : e.equipment_id) }}>
+                        <Camera className="h-4 w-4" /> {photoCount(e.equipment_id)}
+                      </Button>
+                    </TableCell>
                   </TableRow>
+                  {photosFor === e.equipment_id && (
+                    <TableRow>
+                      <TableCell colSpan={10} className="bg-muted/30">
+                        <PhotoGallery scope={{ equipmentId: e.equipment_id }} locations={[loc]}
+                          title={`Photos — ${[e.manufacturer, e.model].filter(Boolean).join(" ") || e.equipment_type}`} />
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  </Fragment>
                 ))}
                 {loc.equipment.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={9} className="text-center text-muted-foreground py-6">No equipment on file.</TableCell>
+                    <TableCell colSpan={10} className="text-center text-muted-foreground py-6">No equipment on file.</TableCell>
                   </TableRow>
                 )}
               </TableBody>
@@ -152,17 +178,35 @@ function EquipmentTab({ customerId, locations, onChange }: { customerId: string;
 }
 
 function HistoryTab({ jobs }: { jobs: Job[] }) {
+  const [statusFilter, setStatusFilter] = useState("")
+  const table = useTableControls(jobs, {
+    filter: (j) => !statusFilter || j.status === statusFilter,
+    search: (j) => [j.job_type, j.status, j.priority, j.equipment_type, j.manufacturer, j.model],
+    sorters: {
+      date: (j) => j.created_at,
+      type: (j) => j.job_type,
+      status: (j) => j.status,
+      priority: (j) => j.priority,
+      equipment: (j) => j.equipment_type,
+    },
+    initialSort: { key: "date", dir: "desc" },
+  })
+  const h = (label: string, key: string) => <SortableHead label={label} sortKey={key} sort={table.sort} onSort={table.toggleSort} />
   return (
     <Card>
       <CardContent className="pt-6">
+        <TableToolbar search={table.search} onSearch={table.setSearch} placeholder="Search job history…" shown={table.rows.length} total={table.total}>
+          <FilterSelect label="Status" value={statusFilter} onChange={setStatusFilter}
+            options={[...new Set(jobs.map((j) => j.status))].map((v) => ({ value: v, label: v.toLowerCase().replace("_", " ") }))} />
+        </TableToolbar>
         <Table>
           <TableHeader>
             <TableRow>
-              {["Date", "Job type", "Status", "Priority", "Equipment"].map((h) => <TableHead key={h}>{h}</TableHead>)}
+              {h("Date", "date")}{h("Job type", "type")}{h("Status", "status")}{h("Priority", "priority")}{h("Equipment", "equipment")}
             </TableRow>
           </TableHeader>
           <TableBody>
-            {jobs.map((j) => (
+            {table.rows.map((j) => (
               <TableRow key={j.job_id}>
                 <TableCell>{date(j.created_at)}</TableCell>
                 <TableCell className="font-medium">{j.job_type}</TableCell>
@@ -173,9 +217,9 @@ function HistoryTab({ jobs }: { jobs: Job[] }) {
                 </TableCell>
               </TableRow>
             ))}
-            {jobs.length === 0 && (
+            {table.rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="text-center text-muted-foreground py-8">No jobs yet.</TableCell>
+                <TableCell colSpan={5} className="text-center text-muted-foreground py-8">{noMatchText(table.total, "No jobs yet.")}</TableCell>
               </TableRow>
             )}
           </TableBody>
@@ -232,7 +276,7 @@ function AgreementsTab({ agreements }: { agreements: Agreement[] }) {
   )
 }
 
-const tabs = [{ key: "equipment", label: "Equipment" }, { key: "history", label: "Service History" }, { key: "agreements", label: "Agreements" }] as const
+const tabs = [{ key: "equipment", label: "Equipment" }, { key: "photos", label: "Photos" }, { key: "history", label: "Service History" }, { key: "agreements", label: "Agreements" }] as const
 
 export default function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -315,6 +359,9 @@ export default function CustomerDetailPage() {
       </div>
 
       {tab === "equipment" && <EquipmentTab customerId={customer.customer_id} locations={data.locations} onChange={refresh} />}
+      {tab === "photos" && (
+        <Card><CardContent className="pt-6"><PhotoGallery scope={{ customerId: customer.customer_id }} locations={data.locations} title="All photos" /></CardContent></Card>
+      )}
       {tab === "history" && <HistoryTab jobs={data.recentJobs} />}
       {tab === "agreements" && <AgreementsTab agreements={data.agreements} />}
     </main>

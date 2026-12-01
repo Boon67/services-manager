@@ -12,6 +12,8 @@ describe("invoiceStatusFor", () => {
     expect(invoiceStatusFor(0.3, 0.1 + 0.2)).toBe("PAID")
   })
   it("goes back to SENT after the only payment is voided", () => expect(invoiceStatusFor(250, 0)).toBe("SENT"))
+  it("goes back to DRAFT if it was never sent", () => expect(invoiceStatusFor(250, 0, false)).toBe("DRAFT"))
+  it("is PAID even if never sent (paid on site)", () => expect(invoiceStatusFor(250, 250, false)).toBe("PAID"))
 })
 
 describe("computeTax", () => {

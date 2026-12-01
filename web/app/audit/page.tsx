@@ -1,10 +1,11 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { FilterSelect, SortableHead, TableToolbar, noMatchText, useTableControls } from "@/components/data-table"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { fetchMe } from "@/components/user-menu"
 import { HelpLink } from "@/components/help-link"
@@ -32,6 +33,7 @@ const CATEGORIES: [string, string][] = [
   ["invoice", "Invoices"],
   ["job", "Jobs"],
   ["work_order", "Work orders"],
+  ["backup", "Backups"],
 ]
 
 const LABELS: Record<string, string> = {
@@ -55,6 +57,10 @@ const LABELS: Record<string, string> = {
   "job.schedule": "Scheduled job",
   "work_order.approve": "Work order signed",
   "work_order.decline": "Work order declined",
+  "backup.create": "Made a backup",
+  "backup.download": "Downloaded a backup",
+  "backup.delete": "Deleted a backup",
+  "backup.schedule_update": "Changed backup schedule",
 }
 
 const inputClass = "border rounded-md h-9 px-2 text-sm bg-background"
@@ -95,10 +101,16 @@ export default function AuditPage() {
     getNextPageParam: (last) => (last.length === 100 ? last[last.length - 1].audit_id : undefined),
   })
 
+  const allRows = useMemo(() => q.data?.pages.flat() ?? [], [q.data])
+  const table = useTableControls(allRows, {
+    search: (r) => [r.actor, r.ip, LABELS[r.action] ?? r.action, r.action, summarize(r.details)],
+    sorters: { when: (r) => r.created_at, who: (r) => r.actor, what: (r) => LABELS[r.action] ?? r.action },
+  })
+
   if (me && me.role !== "OWNER") {
     return <main className="p-6"><p className="text-sm text-destructive">Only the owner can view the audit log.</p></main>
   }
-  const rows = q.data?.pages.flat() ?? []
+  const rows = table.rows
 
   return (
     <main className="p-6 max-w-6xl mx-auto space-y-6">
@@ -123,12 +135,13 @@ export default function AuditPage() {
         </CardHeader>
         <CardContent>
           {q.error && <p className="text-sm text-destructive">{(q.error as Error).message}</p>}
+          <TableToolbar search={table.search} onSearch={table.setSearch} placeholder="Search loaded entries…" shown={rows.length} total={table.total} />
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>When</TableHead>
-                <TableHead>Who</TableHead>
-                <TableHead>What</TableHead>
+                <SortableHead label="When" sortKey="when" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Who" sortKey="who" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="What" sortKey="what" sort={table.sort} onSort={table.toggleSort} />
                 <TableHead>Details</TableHead>
               </TableRow>
             </TableHeader>

@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { FilterSelect, SortableHead, TableToolbar, noMatchText, useTableControls } from "@/components/data-table"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { fetchMe } from "@/components/user-menu"
 import { HelpLink } from "@/components/help-link"
@@ -89,6 +90,15 @@ export default function UsersPage() {
     onError,
   })
 
+  const [roleFilter, setRoleFilter] = useState("")
+  const [activeFilter, setActiveFilter] = useState("")
+  const table = useTableControls(data, {
+    filter: (u) => (!roleFilter || u.role === roleFilter) && (!activeFilter || String(u.is_active) === activeFilter),
+    search: (u) => [u.username, u.full_name, u.email, u.role],
+    sorters: { user: (u) => u.full_name, role: (u) => u.role, status: (u) => (u.is_active ? 0 : 1), last: (u) => u.last_login_at },
+    initialSort: { key: "user", dir: "asc" },
+  })
+
   if (me && me.role !== "OWNER") {
     return <main className="p-6"><p className="text-sm text-destructive">Only the owner can manage users.</p></main>
   }
@@ -142,18 +152,22 @@ export default function UsersPage() {
           <CardDescription>{isLoading ? "Loading…" : `${data?.filter((u) => u.is_active).length ?? 0} active, ${data?.filter((u) => !u.is_active).length ?? 0} deactivated.`}</CardDescription>
         </CardHeader>
         <CardContent>
+          <TableToolbar search={table.search} onSearch={table.setSearch} placeholder="Search name, username, email…" shown={table.rows.length} total={table.total}>
+            <FilterSelect label="Role" value={roleFilter} onChange={setRoleFilter} options={ROLES.map((r) => ({ value: r, label: roleLabel(r) }))} />
+            <FilterSelect label="Status" value={activeFilter} onChange={setActiveFilter} options={[{ value: "true", label: "Active" }, { value: "false", label: "Deactivated" }]} />
+          </TableToolbar>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>User</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Last sign-in</TableHead>
+                <SortableHead label="User" sortKey="user" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Role" sortKey="role" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Status" sortKey="status" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Last sign-in" sortKey="last" sort={table.sort} onSort={table.toggleSort} />
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(data ?? []).map((u) => {
+              {table.rows.map((u) => {
                 const self = u.user_id === me?.userId
                 return (
                   <TableRow key={u.user_id} className={u.is_active ? "" : "opacity-60"}>
@@ -199,6 +213,9 @@ export default function UsersPage() {
                   </TableRow>
                 )
               })}
+              {!isLoading && table.rows.length === 0 && (
+                <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-8">{noMatchText(table.total, "No users.")}</TableCell></TableRow>
+              )}
             </TableBody>
           </Table>
         </CardContent>

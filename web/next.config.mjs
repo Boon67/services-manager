@@ -45,6 +45,10 @@ const securityHeaders = [
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
+  // pdfkit reads its font metrics from its own package folder at runtime.
+  serverExternalPackages: ['pdfkit'],
+  // Photo uploads pass through proxy.ts; it enforces its own per-route limits.
+  experimental: { proxyClientMaxBodySize: '26mb' },
   poweredByHeader: false,
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }]

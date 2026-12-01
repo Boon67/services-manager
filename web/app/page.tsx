@@ -7,6 +7,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { HelpLink } from "@/components/help-link"
+import { CustomerSelect, type CustomerOption } from "@/components/customer-select"
+import { FilterSelect, SortableHead, TableToolbar, noMatchText, useTableControls } from "@/components/data-table"
+import { localToday } from "@/lib/dates"
 
 export const dynamic = "force-dynamic"
 
@@ -30,11 +33,7 @@ interface Technician {
   skills: string[]
 }
 
-interface Customer {
-  customer_id: string
-  name: string
-  address: string | null
-}
+type Customer = CustomerOption
 
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url)
@@ -82,7 +81,7 @@ function AssignForm({ job, technicians, onDone }: { job: Job; technicians: Techn
   // Explicit empty choice rather than defaulting to technicians[0]: the list may
   // not have loaded when the form mounts.
   const [technicianId, setTechnicianId] = useState(job.technician_id ?? "")
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
+  const [date, setDate] = useState(() => localToday())
   const [startHour, setStartHour] = useState("09:00")
   const [endHour, setEndHour] = useState("11:00")
   const [error, setError] = useState<string | null>(null)
@@ -171,15 +170,7 @@ function NewJobCard({ customers, onDone }: { customers: Customer[]; onDone: () =
         >
           <label className="text-sm space-y-1 sm:col-span-2">
             <span className="text-muted-foreground">Customer *</span>
-            <select className={`${inputClass} w-full`} value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
-              <option value="">Choose customer…</option>
-              {customers.map((c) => (
-                <option key={c.customer_id} value={c.customer_id}>
-                  {c.name}
-                  {c.address ? ` — ${c.address}` : ""}
-                </option>
-              ))}
-            </select>
+            <CustomerSelect customers={customers} value={customerId} onChange={setCustomerId} required />
           </label>
           <label className="text-sm space-y-1">
             <span className="text-muted-foreground">Job type *</span>
@@ -251,9 +242,22 @@ export default function DispatchBoardPage() {
   })
 
   const technicians = techniciansQuery.data ?? []
-  const jobs = (jobsQuery.data ?? [])
-    .filter((j) => statusFilter === "ALL" || (statusFilter === "ACTIVE" ? ACTIVE.includes(j.status) : j.status === statusFilter))
-    .sort((a, b) => (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9))
+  const [techFilter, setTechFilter] = useState("")
+  const table = useTableControls(jobsQuery.data, {
+    filter: (j) =>
+      (statusFilter === "ALL" || (statusFilter === "ACTIVE" ? ACTIVE.includes(j.status) : j.status === statusFilter)) &&
+      (!techFilter || (techFilter === "NONE" ? !j.technician_id : j.technician_id === techFilter)),
+    search: (j) => [j.job_type, j.description, j.customer_name, j.address, j.technician_name, j.status, j.priority],
+    sorters: {
+      job: (j) => j.job_type,
+      customer: (j) => j.customer_name,
+      priority: (j) => PRIORITY_RANK[j.priority] ?? 9,
+      status: (j) => j.status,
+      technician: (j) => j.technician_name,
+    },
+    initialSort: { key: "priority", dir: "asc" },
+  })
+  const jobs = table.rows
 
   return (
     <main className="p-6 max-w-6xl mx-auto space-y-6">
@@ -285,24 +289,32 @@ export default function DispatchBoardPage() {
             <CardTitle>Jobs</CardTitle>
             <CardDescription>Emergencies first. Assign unscheduled jobs; reschedule or cancel booked ones.</CardDescription>
           </div>
-          <select className={inputClass} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-            {STATUS_FILTERS.map((s) => (
-              <option key={s} value={s}>
-                {s === "ACTIVE" ? "Active jobs" : s === "ALL" ? "All jobs" : s}
-              </option>
-            ))}
-          </select>
         </CardHeader>
         <CardContent>
           {rowError && <p className="text-sm text-destructive mb-2">{rowError}</p>}
+          <TableToolbar search={table.search} onSearch={table.setSearch} placeholder="Search jobs, customers, addresses…" shown={jobs.length} total={table.total}>
+            <select aria-label="Status" className={inputClass} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+              {STATUS_FILTERS.map((s) => (
+                <option key={s} value={s}>
+                  {s === "ACTIVE" ? "Active jobs" : s === "ALL" ? "All jobs" : s}
+                </option>
+              ))}
+            </select>
+            <FilterSelect
+              label="Technician"
+              value={techFilter}
+              onChange={setTechFilter}
+              options={[{ value: "NONE", label: "Unassigned" }, ...technicians.map((t) => ({ value: t.technician_id, label: t.full_name }))]}
+            />
+          </TableToolbar>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Job</TableHead>
-                <TableHead>Customer</TableHead>
-                <TableHead>Priority</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Technician</TableHead>
+                <SortableHead label="Job" sortKey="job" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Customer" sortKey="customer" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Priority" sortKey="priority" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Status" sortKey="status" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Technician" sortKey="technician" sort={table.sort} onSort={table.toggleSort} />
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -377,7 +389,7 @@ export default function DispatchBoardPage() {
               {jobs.length === 0 && !jobsQuery.isLoading && (
                 <TableRow>
                   <TableCell colSpan={6} className="text-center text-muted-foreground py-8">
-                    No jobs match this filter.
+                    {table.search || techFilter ? noMatchText(table.total, "No jobs yet.") : "No jobs match this filter."}
                   </TableCell>
                 </TableRow>
               )}

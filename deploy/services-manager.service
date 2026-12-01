@@ -1,25 +1,53 @@
 # systemd unit for the Services Manager web app. Installed by deploy/setup-pi.sh,
 # which substitutes @USER@ and @APP_DIR@.
 [Unit]
-Description=Services Manager (Apex HVAC) web app
+Description=Services Manager web app
 After=network-online.target postgresql.service
 Wants=network-online.target
 Requires=postgresql.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+# Email the owner if the app keeps crashing (see services-manager-notify@.service).
+OnFailure=services-manager-notify@%n.service
 
 [Service]
 Type=simple
 User=@USER@
-WorkingDirectory=@APP_DIR@/web/.next/standalone
+# setup-pi.sh points `current` at the newest release (releases/<time>/).
+WorkingDirectory=@APP_DIR@/current
 EnvironmentFile=@APP_DIR@/web/.env.local
 Environment=NODE_ENV=production
-ExecStart=/usr/bin/node server.js
+# client-ip.cjs stamps the real client address on each request (login
+# throttling and the audit log must not trust a client-sent X-Forwarded-For).
+ExecStart=/usr/bin/node --require ./client-ip.cjs server.js
 Restart=on-failure
 RestartSec=5
-# Keep the Pi responsive if something runs away.
-MemoryMax=1G
+# Photo processing (sharp) and PDF rendering need headroom; 2 GB of the Pi's 8.
+MemoryMax=2G
+UMask=0077
+
+# Sandboxing. The app only writes to /var/lib/services-manager (backups,
+# photos, secret key), Next's cache, and USB drives under /media or /mnt
+# (offsite folder copies; the app refuses folders anywhere else).
 NoNewPrivileges=true
 PrivateTmp=true
-ProtectSystem=full
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/services-manager @APP_DIR@/releases -/media -/mnt
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=multi-user.target

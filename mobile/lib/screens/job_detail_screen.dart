@@ -1,10 +1,10 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:image_picker/image_picker.dart';
 import '../api_client.dart';
 import '../models.dart';
 import 'work_order_screen.dart';
+import 'photos_section.dart';
 
 /// Job detail: customer/location context, equipment info, technician notes,
 /// and status transitions (EN_ROUTE -> IN_PROGRESS -> COMPLETED).
@@ -108,47 +108,6 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
     }
   }
 
-  Future<void> _addPhoto() async {
-    final picker = ImagePicker();
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Wrap(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.camera_alt),
-              title: const Text("Take a photo"),
-              onTap: () => Navigator.of(ctx).pop(ImageSource.camera),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library),
-              title: const Text("Choose from gallery"),
-              onTap: () => Navigator.of(ctx).pop(ImageSource.gallery),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (source == null) return;
-    final image = await picker.pickImage(source: source, maxWidth: 1200, imageQuality: 80);
-    if (image == null) return;
-    setState(() => _addingNote = true);
-    try {
-      final bytes = await image.readAsBytes();
-      final b64 = "data:image/jpeg;base64,${base64Encode(bytes)}";
-      await apiClient.post("/api/job-notes", {
-        "jobId": widget.job.jobId,
-        "noteText": "Photo from ${image.name}",
-        "photoUrl": b64,
-      });
-      await _loadExtra();
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
-    } finally {
-      if (mounted) setState(() => _addingNote = false);
-    }
-  }
-
   Future<void> _callCustomer(String phone) async {
     final uri = Uri(scheme: "tel", path: phone.replaceAll(RegExp(r"[^0-9+]"), ""));
     final launched = await launchUrl(uri);
@@ -212,6 +171,10 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
             else
               const Text("No further action available on this device.", style: TextStyle(color: Colors.grey)),
 
+            // ── Photos ──
+            const Divider(height: 32),
+            JobPhotosSection(jobId: job.jobId, equipmentId: job.equipmentId),
+
             // ── Notes section ──
             const Divider(height: 32),
             Row(
@@ -241,11 +204,6 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
                 IconButton(
                   icon: _addingNote ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.send),
                   onPressed: _addingNote ? null : _addNote,
-                ),
-                IconButton(
-                  icon: const Icon(Icons.camera_alt),
-                  tooltip: "Add photo",
-                  onPressed: _addingNote ? null : _addPhoto,
                 ),
               ],
             ),

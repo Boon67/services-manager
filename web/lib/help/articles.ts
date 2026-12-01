@@ -134,6 +134,37 @@ Use the status filter to focus on one stage, e.g. everything In progress.`,
 Emergency and urgent jobs are highlighted so they stand out on a busy day.`,
   },
   {
+    slug: "photos",
+    title: "Photos of equipment and sites",
+    section: "Daily work",
+    summary: "Take photos of equipment, model/serial plates and addresses, and review them with date and technician.",
+    roles: ALL,
+    page: "/customers",
+    body: `## Taking photos on a job (app)
+Open the job and scroll to **Photos**. Tap **Add**, then take a photo or choose several from the gallery. Pick what it is — **Equipment**, **Model / serial plate**, **Site / address**, **Problem found**, **Completed work** — and, if it shows a unit, pick the **equipment**. Add a caption if it helps, then **Upload**.
+
+The photos list shows everything taken at that address before, so you can see last visit's photos; tap **This job** to see only today's.
+
+> Get the whole data plate in frame and in focus — the office uses it to fill in model and serial numbers.
+
+## Uploading in the browser
+On a customer's page open the **Photos** tab (or click the camera button on an equipment row) and click **Add photos**. Choose the address, optionally the equipment, the type and a caption, then select one or more photos. On a phone browser this can open the camera directly.
+
+## Reviewing photos
+The **Photos** tab shows every photo for the customer, newest first. Filter by address, equipment, type, who took it, or a date range, or search captions, models and names. Click a photo to open it full size with its details:
+- **Taken** — the date and time from the camera, when the photo has it.
+- **Uploaded** — when it was added and by whom.
+- **Equipment**, **Job** and **Address** it belongs to.
+- **Camera** and **Location** (GPS, links to a map) when the phone recorded them.
+
+Use the arrow keys or the side arrows to move between photos, and **Download** to save the original.
+
+## Changing or deleting
+The office can change a photo's type, caption or equipment, or delete it. Technicians can change or delete their own photos for 24 hours after uploading. Every upload, change and deletion is in the [Audit log](/help/audit-log).
+
+Photos are included in [backups](/help/backups): deleting a photo removes it from the app but not from earlier backups.`,
+  },
+  {
     slug: "customers",
     title: "Customers and equipment",
     section: "Daily work",
@@ -202,7 +233,7 @@ Office managers and owners click **Manage tiers** to add a tier, change its pric
 Hand the phone to the customer. They draw their signature and type their name. Once signed, the work order is **locked** — lines can't be changed. If the customer declines, record the decline instead.
 
 ## Then invoice
-A job with a work order can only be invoiced after the work order is approved, and the invoice will match it exactly.
+A job with a work order can only be invoiced after the work order is approved, and the invoice will match it exactly. When the job is completed **and** the work order is signed (in either order), a **draft invoice is created automatically** and waits in **Invoices → Ready to send**.
 
 > The signature capture records the terms shown, the signature image, the typed name and the time. It has not been reviewed as a legally compliant e-signature system — check with your attorney if you rely on it for disputes.`,
   },
@@ -210,18 +241,30 @@ A job with a work order can only be invoiced after the work order is approved, a
     slug: "invoices-payments",
     title: "Invoices and payments",
     section: "Billing",
-    summary: "Create invoices, print them, record payments and fix mistakes.",
+    summary: "Draft invoices, email them to customers, record payments and fix mistakes.",
     roles: BILLING,
     page: "/invoices",
-    body: `## Create an invoice
-On [Invoices](/invoices) pick a **completed** job.
-- If it has an approved work order, click **Invoice from WO-…** — the invoice copies the signed lines exactly.
-- If it never needed one, add the lines from the price book and click **Create & send invoice**.
+    body: `## From finished job to customer
+1. The technician marks the job **Completed** on the phone.
+2. If the customer signed the work order, a **draft invoice** is created automatically. It appears at the top of [Invoices](/invoices) under **Ready to send**.
+3. Click **Review** to check it, then **Email PDF**. The customer's email address is filled in from their record — you can change it for this send.
+4. The invoice becomes **Sent**. Every attempt (including failures, like a mistyped address) is listed under **Delivery history** on the invoice.
+
+If the customer paid on the spot or you handed them a printed copy, use **Mark sent without email** instead. You can **Email again** any sent invoice.
+
+> Text messages (SMS) aren't supported yet — email only. Email must be set up by the owner first in [Settings](/help/settings).
+
+## Create an invoice by hand
+Jobs with no work order aren't drafted automatically. On [Invoices](/invoices) type part of the customer's name or the job type under **Build an invoice**, pick the job, add lines from the price book and click **Create draft invoice**.
+- A job with an approved work order that wasn't drafted for some reason can be invoiced here too — **Draft invoice from WO-…** copies the signed lines exactly.
 
 Each job can be invoiced once. The job then moves to **Invoiced**.
 
 ## Print or email an invoice
-Click the invoice number or **View / print**, then **Print / Save PDF**. The invoice shows your company details, payment terms, any payments so far and your invoice footer from [Settings](/settings). Save it as PDF to email it.
+Click the invoice number or **View / print**, then **Print** or **Download PDF** (the same PDF that is emailed). The invoice shows your company details, payment terms, any payments so far and your invoice footer from [Settings](/settings).
+
+## Find an invoice
+Type in the search box above the table (invoice number, customer, job type or email) and use the **Status** filter — e.g. **Not sent yet**, **Balance due** or **Void**. Click any column heading to sort; click again to reverse.
 
 ## Record a payment
 Services Manager does **not** process cards. Take payment however you normally do (cash, check, your card terminal, bank transfer), then record it:
@@ -231,10 +274,19 @@ Services Manager does **not** process cards. Take payment however you normally d
 
 The invoice becomes **Partially paid** or **Paid** automatically. You can't record more than the balance due.
 
+You can record a payment on a draft too (the customer paid the technician on site). The invoice shows **Paid** but stays in **Ready to send** until you send it or mark it sent, so the customer still gets their copy.
+
 ## Fix a mistake: void a payment
 Bounced check, wrong amount or entered twice? Click **Payments** on the invoice, then **Void** on the wrong entry and give a reason. Voided payments stay visible (struck through) for your records, the balance is recalculated, and the void is written to the [Audit log](/help/audit-log). Then record the correct payment.
 
+## Fix a mistake: void an invoice
+Wrong lines, wrong customer or a duplicate? Open the invoice and click **Void invoice**, then give a reason. An invoice with payments can't be voided — void the payments first. The voided invoice keeps its number (marked VOID, ignored by reports), and the job goes back to **Ready to invoice** so you can create a corrected one. Office managers and owners can void; it's recorded in the [Audit log](/help/audit-log).
+
+## Tax
+Sales tax is charged only on items marked **Taxable** in the [Price book](/help/price-book). Lines typed by hand are taxable. Non-taxable lines show "(not taxed)" on the invoice when an invoice mixes both.
+
 ## Statuses
+- **Draft** — not sent, nothing paid
 - **Sent** — nothing paid yet
 - **Partially paid** — some paid, balance remaining
 - **Paid** — fully paid
@@ -301,7 +353,7 @@ Click **Deactivate**. They can't sign in, their sessions end immediately, and th
     slug: "settings",
     title: "Company settings",
     section: "Administration",
-    summary: "Company name, address, tax rate, payment terms and invoice footer.",
+    summary: "Company name, address, tax rate, payment terms, invoice footer and invoice email.",
     roles: OWNER,
     page: "/settings",
     body: `[Settings](/settings) holds your company profile.
@@ -312,6 +364,22 @@ Click **Deactivate**. They can't sign in, their sessions end immediately, and th
 - **Payment terms** — days until an invoice is due (0 = due on receipt). Shown on printed invoices.
 - **Invoice footer** — printed at the bottom of every invoice: how to pay, license numbers, a thank-you.
 - **Time zone** — used for dates.
+
+## Email (for sending invoices)
+Invoices are emailed through your own mailbox's outgoing (SMTP) server.
+1. Click a **Quick fill** button for your provider, or enter the host, port and security from your provider's help pages.
+2. Enter the username and password. For Gmail/Google Workspace and Fastmail use an **app password**, not your normal one. The password is never shown again after saving.
+3. Enter the **From address** (e.g. billing@yourcompany.com) and, optionally, a **Reply-to** address.
+4. Tick **Send invoices by email**, click **Save email settings**, then **Send test** to yourself.
+
+If a test fails, the message says why (wrong password, can't connect, etc.). The password is stored encrypted with a key kept on the Pi, not in backups — after restoring onto a new Pi you may need to type it in again.
+
+## Alerts
+The server checks itself every 15 minutes. Under **Alerts** choose who gets an email when backups or offsite copies stop, the disk is nearly full, or the app crashes. You get at most one email a day per problem, plus a note when it's fixed. Email (above) must be set up for alerts to send. Click **Send test alert** to check.
+
+**Heartbeat URL (recommended):** the server can't email you if it has no power or its disk died. Create a free check at a monitoring service such as healthchecks.io with a 15-minute period, paste its ping URL here, and that service emails you when the Pi goes quiet.
+
+Problems also show as a banner at the top of every page for owners and office managers.
 
 Every change is recorded in the [Audit log](/help/audit-log) with the old and new values.`,
   },
@@ -401,27 +469,68 @@ Only devices signed in to your Tailscale network. Even then, everyone still need
   },
   {
     slug: "backups",
-    title: "Backups and restore",
+    title: "Backups: schedule, download and restore",
     section: "Administration",
-    summary: "Nightly backups, checking they ran, and restoring.",
+    summary: "Automatic backups, offsite copies, downloading, restoring and recovering after losing the Pi.",
     roles: OWNER,
-    body: `The server backs up the whole database every night at 2:30 AM and keeps the last **14 days** in \`/var/backups/services-manager\` on the Pi. A backup is also taken automatically before every software update.
+    page: "/backups",
+    body: `Owners manage backups on [Backups](/backups) (in the **Admin** section of the menu). A backup is a complete copy of the database — customers, equipment, jobs, work orders, invoices, payments, settings and users.
 
-## Check backups are running
-On the Pi:
-- \`ls -lh /var/backups/services-manager\` — you should see one file per night.
-- \`systemctl list-timers services-manager-backup\` — shows the next run.
-- \`journalctl -u services-manager-backup -n 20\` — shows the last result.
+## Automatic backups
+The **Schedule** card controls them:
+- **How often** — every day, every week (pick the day), every 12 hours or every 6 hours.
+- **At / Starting at** — the time, in your company time zone (from [Settings](/settings)). For every 6 or 12 hours, backups run at that time and every 6 or 12 hours after it.
+- **Keep the newest** — how many automatic backups to keep. Older automatic backups are deleted as new ones are made. Lowering this deletes the extras when you save.
 
-## Take a backup now
-\`sudo systemctl start services-manager-backup\`
+The card shows when the next backup will run and how the last one went. If an automatic backup fails it's retried an hour later, and the error is shown in red. Backups run on the server even when nobody has the app open.
+
+## Offsite copy (do this first)
+Backups on the Pi don't survive a fire, theft or a dead disk. The **Offsite copy** card sends an encrypted copy of each backup — database and photos — somewhere else:
+- **Cloud storage:** any S3-compatible service. Backblaze B2 is inexpensive and simple: create a bucket and an application key limited to that bucket, click **Quick fill → Backblaze B2**, and fix the endpoint/region to match your bucket. Amazon S3, Wasabi and Cloudflare R2 work too.
+- **USB drive:** a drive mounted under \`/media\` or \`/mnt\` (e.g. \`/media/usb/backups\`). Better than nothing, but only if the drive usually lives somewhere other than next to the Pi.
+
+Then:
+1. Choose an **encryption passphrase** (12+ characters; a few random words is ideal). **Write it down and keep it away from the Pi.** Without it, offsite copies can't be read — by anyone.
+2. Click **Save**, then **Test connection**.
+3. Tick **Offsite copies on**, choose how often to send (after every backup, daily or weekly) and how many to keep, and **Save**. **Upload now** sends one immediately.
+
+Only new photos are uploaded each time, so copies after the first are small. Backups that have been copied show an **Offsite** badge. If copies stop, you get an alert (see [Settings → Alerts](/help/settings)).
+
+## Back up now
+Click **Back up now** before anything risky — a big price change, cleaning up old customers — so you can go back if needed. Manual backups are never deleted automatically. A backup is also made automatically before every software update.
+
+## Download a copy
+Each backup has two parts: **Database** (a \`.dump\` file with all records) and **Photos** (a \`.tar\` file with every photo at that moment). Download both to keep a complete copy. Do this regularly and keep the file somewhere other than the server — a USB drive, another computer or your cloud storage — so a failed SD card or a stolen Pi doesn't take your records with it.
+
+> Backup files contain everything, including customer details and password hashes. Store them as securely as the server itself. Every download is recorded in the [Audit log](/help/audit-log).
+
+## Delete a backup
+Use the bin icon. This can't be undone.
 
 ## Restore
-\`sudo ~/code/services-manager/deploy/restore.sh /var/backups/services-manager/<file>.dump\`
+Restoring replaces **all** current data with the backup, so it's done on the server, not from the web page:
+1. If the files were downloaded, copy them back onto the Pi.
+2. On the Pi run \`sudo ~/code/services-manager/deploy/restore.sh <backup-folder>/<file>.dump\` and type **RESTORE** to confirm. Backups still on the Pi restore their photos automatically. For downloaded files, add the photos file: \`… restore.sh <file>.dump <file>_photos.tar\`.
 
-This stops the app, replaces **all** current data with the backup, and starts the app again. Anything entered after that backup is lost.
+A safety backup of the current data and photos is taken first. The backup is loaded into a separate database and only swapped in once it has fully loaded, so a damaged file leaves your current data untouched. Then the app restarts. Anything entered after that backup was made is lost.
 
-> Backups stay on the Pi's storage. If the SD card or drive fails, they're lost with it. Copy a recent file somewhere else from time to time (a USB stick or your computer).`,
+## If the Pi is lost or dead
+You need: a new Pi, your offsite storage login (or the USB drive), and the passphrase.
+1. Set up the new Pi with \`./deploy/setup-pi.sh\` (see the README) — don't run the setup wizard.
+2. Download and decrypt the newest offsite copy:
+   - Cloud: \`cd ~/code/services-manager/web && OFFSITE_ACCESS_KEY_ID=… OFFSITE_SECRET_ACCESS_KEY=… npm run offsite -- fetch latest --bucket <bucket> --endpoint <endpoint> --prefix services-manager\`
+   - USB: \`npm run offsite -- fetch latest --folder /media/usb/backups\`
+   It asks for the passphrase and prints the restore command.
+3. Run the printed \`sudo ./deploy/restore.sh …\` command.
+4. Re-enter the email password and offsite secret in Settings and Backups (they're encrypted with a key that stayed on the old Pi).
+
+Practise this once on a spare Pi or SD card so you know it works.
+
+## From the command line
+- \`npm run backup\` (in \`~/code/services-manager/web\`) makes a backup now.
+- \`npm run backup -- --list\` lists them.
+- \`npm run offsite -- status | test | run | list | fetch latest\` manages offsite copies.
+- \`npm run alert -- --status\` shows anything that needs attention.`,
   },
   {
     slug: "troubleshooting",
@@ -456,6 +565,9 @@ Jobs follow a fixed order and can't skip steps. Completed, cancelled and invoice
 
 ## Is the server running?
 On the Pi: \`sudo systemctl status services-manager\`. To restart: \`sudo systemctl restart services-manager\`. Recent errors: \`journalctl -u services-manager -n 50\`.
+
+## A red or yellow banner at the top of the page
+The server found a problem that puts your records at risk (backups stopped, no offsite copy, disk nearly full) or a missing setup (email). The banner says what's wrong; owners can click **Fix this**. Yellow warnings can be hidden until you next sign in; red ones stay until fixed.
 
 ## Something else
 Write down what you clicked and the exact message, and check the [Audit log](/help/audit-log) for the time it happened.`,

@@ -1,10 +1,19 @@
+# Runs every 15 minutes (services-manager-backup.timer). Makes a backup only when
+# the schedule set on the web console's Backups page says one is due, sends the
+# offsite copy when that's due, and runs the health/alert check.
 [Unit]
-Description=Services Manager nightly database backup
+Description=Services Manager scheduled database backup
 After=postgresql.service
 Requires=postgresql.service
+OnFailure=services-manager-notify@%n.service
 
 [Service]
 Type=oneshot
-ExecStart=@APP_DIR@/deploy/backup.sh
+User=@USER@
+WorkingDirectory=@APP_DIR@/web
+ExecStart=/usr/bin/npm run -s backup -- --scheduled
 Nice=10
 IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full

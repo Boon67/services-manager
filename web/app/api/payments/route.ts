@@ -15,6 +15,7 @@ import { requireAppUser, assertRole } from "@/lib/auth"
 import { handleRouteError } from "@/lib/errors"
 import { logAudit } from "@/lib/audit"
 import { invoiceStatusFor } from "@/lib/payments"
+import { companyToday } from "@/lib/pricing"
 
 export const dynamic = "force-dynamic"
 
@@ -65,8 +66,8 @@ export async function POST(req: Request) {
 
     const result = await withTransaction(async (query) => {
       // Lock the invoice row so concurrent payments compute the balance serially.
-      const invoiceRows = await query<{ total: string; status: string; invoice_number: string }>(
-        "SELECT total, status, invoice_number FROM invoices WHERE invoice_id = $1 AND tenant_id = $2 FOR UPDATE",
+      const invoiceRows = await query<{ total: string; status: string; invoice_number: string; sent_at: Date | null }>(
+        "SELECT total, status, invoice_number, sent_at FROM invoices WHERE invoice_id = $1 AND tenant_id = $2 FOR UPDATE",
         [invoiceId, user.tenantId],
       )
       const invoice = invoiceRows[0]
@@ -86,12 +87,12 @@ export async function POST(req: Request) {
 
       const rows = await query<{ payment_id: string }>(
         `INSERT INTO payments (tenant_id, invoice_id, amount, payment_method, reference, note, received_on, recorded_by)
-         VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::date, current_date), $8)
+         VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::date, $9::date), $8)
          RETURNING payment_id`,
-        [user.tenantId, invoiceId, numericAmount, paymentMethod, reference, note, receivedOn, user.userId],
+        [user.tenantId, invoiceId, numericAmount, paymentMethod, reference, note, receivedOn, user.userId, await companyToday()],
       )
       const remaining = Math.round((balance - numericAmount) * 100) / 100
-      const newStatus = invoiceStatusFor(Number(invoice.total), Number(invoice.total) - remaining)
+      const newStatus = invoiceStatusFor(Number(invoice.total), Number(invoice.total) - remaining, invoice.sent_at !== null)
       await query(`UPDATE invoices SET status = $1, updated_at = now() WHERE invoice_id = $2 AND tenant_id = $3`, [
         newStatus,
         invoiceId,

@@ -16,8 +16,9 @@ import { isSetupComplete } from "@/lib/tenant"
 const PUBLIC_PATHS = ["/login", "/api/auth/login", "/api/health"]
 const SETUP_PATHS = ["/setup", "/api/setup"]
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"])
-/** Largest accepted request body. Job-note photos are capped at 2 MB of base64 by the route. */
+/** Largest accepted request body. Photo uploads (one per request) get more room; the route caps the file at 25 MB. */
 const MAX_BODY_BYTES = 3 * 1024 * 1024
+const MAX_PHOTO_BODY_BYTES = 26 * 1024 * 1024
 
 function sameOrigin(request: NextRequest): boolean {
   const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host")
@@ -39,7 +40,8 @@ export async function proxy(request: NextRequest) {
   const isApi = pathname.startsWith("/api/")
   const hasBearer = /^Bearer\s+\S+/i.test(request.headers.get("authorization") ?? "")
 
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) {
+  const bodyLimit = pathname === "/api/photos" && request.method === "POST" ? MAX_PHOTO_BODY_BYTES : MAX_BODY_BYTES
+  if (Number(request.headers.get("content-length") ?? 0) > bodyLimit) {
     return NextResponse.json({ error: "Request too large." }, { status: 413 })
   }
 

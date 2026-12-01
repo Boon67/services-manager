@@ -9,6 +9,8 @@ import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { HelpLink } from "@/components/help-link"
+import { SearchSelect } from "@/components/search-select"
+import { FilterSelect, SortableHead, TableToolbar, noMatchText, useTableControls } from "@/components/data-table"
 
 export const dynamic = "force-dynamic"
 
@@ -121,24 +123,23 @@ function CreateWorkOrderCard({ jobs, priceBook, onCreated }: { jobs: Job[]; pric
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        <select className="border rounded-md h-9 px-2 text-sm bg-background w-full" value={jobId} onChange={(e) => setJobId(e.target.value)}>
-          <option value="">Choose a job…</option>
-          {jobs.map((j) => (
-            <option key={j.job_id} value={j.job_id}>
-              {j.job_type} — {j.customer_name}
-            </option>
-          ))}
-        </select>
+        <SearchSelect
+          ariaLabel="Job"
+          placeholder="Type a customer or job type…"
+          value={jobId}
+          onChange={setJobId}
+          options={jobs.map((j) => ({ value: j.job_id, label: `${j.customer_name} — ${j.job_type}`, hint: j.status.toLowerCase().replace("_", " ") }))}
+        />
 
         <div className="flex flex-wrap items-end gap-2">
-          <select className="border rounded-md h-9 px-2 text-sm bg-background" value={selectedItem} onChange={(e) => setSelectedItem(e.target.value)}>
-            <option value="">Choose price book item…</option>
-            {priceBook.map((p) => (
-              <option key={p.price_book_item_id} value={p.price_book_item_id}>
-                {p.name} ({currency(p.unit_price)})
-              </option>
-            ))}
-          </select>
+          <SearchSelect
+            className="min-w-72 flex-1"
+            ariaLabel="Price book item"
+            placeholder="Type to find a part or service…"
+            value={selectedItem}
+            onChange={setSelectedItem}
+            options={priceBook.map((p) => ({ value: p.price_book_item_id, label: p.name, hint: `${currency(p.unit_price)} · ${p.item_type.toLowerCase()}` }))}
+          />
           <input
             type="number"
             min={1}
@@ -197,6 +198,19 @@ export default function WorkOrdersPage() {
   const workOrdersQuery = useQuery({ queryKey: ["work-orders"], queryFn: () => fetchJson<WorkOrder[]>("/api/work-orders") })
 
   const workOrders = workOrdersQuery.data ?? []
+  const [statusFilter, setStatusFilter] = useState("")
+  const table = useTableControls(workOrdersQuery.data, {
+    filter: (w) => !statusFilter || w.status === statusFilter,
+    search: (w) => [w.work_order_number, w.customer_name, w.job_type, w.approved_by_name, w.status],
+    sorters: {
+      number: (w) => w.work_order_number,
+      customer: (w) => w.customer_name,
+      job: (w) => w.job_type,
+      status: (w) => w.status,
+      total: (w) => Number(w.total),
+      approved: (w) => w.approved_at,
+    },
+  })
   // Only jobs that are still open and don't already have a work order.
   const jobsWithWorkOrder = new Set(workOrders.map((w) => w.job_id))
   const eligibleJobs = (jobsQuery.data ?? []).filter(
@@ -226,20 +240,24 @@ export default function WorkOrdersPage() {
           <CardTitle>All work orders</CardTitle>
         </CardHeader>
         <CardContent>
+          <TableToolbar search={table.search} onSearch={table.setSearch} placeholder="Search WO #, customer, job…" shown={table.rows.length} total={table.total}>
+            <FilterSelect label="Status" value={statusFilter} onChange={setStatusFilter}
+              options={["DRAFT", "SENT", "APPROVED", "DECLINED"].map((v) => ({ value: v, label: v.toLowerCase() }))} />
+          </TableToolbar>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Work Order #</TableHead>
-                <TableHead>Customer</TableHead>
-                <TableHead>Job</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Total</TableHead>
-                <TableHead>Approved by</TableHead>
+                <SortableHead label="Work Order #" sortKey="number" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Customer" sortKey="customer" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Job" sortKey="job" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Status" sortKey="status" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Total" sortKey="total" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Approved by" sortKey="approved" sort={table.sort} onSort={table.toggleSort} />
                 <TableHead />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {workOrders.map((wo) => (
+              {table.rows.map((wo) => (
                 <Fragment key={wo.work_order_id}>
                 <TableRow>
                   <TableCell className="font-mono text-sm">
@@ -311,10 +329,10 @@ export default function WorkOrdersPage() {
                 )}
                 </Fragment>
               ))}
-              {!workOrdersQuery.isLoading && workOrders.length === 0 && (
+              {!workOrdersQuery.isLoading && table.rows.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={7} className="text-center text-muted-foreground py-8">
-                    No work orders yet.
+                    {noMatchText(table.total, "No work orders yet.")}
                   </TableCell>
                 </TableRow>
               )}

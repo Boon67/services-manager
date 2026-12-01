@@ -45,11 +45,11 @@ cd ~/code/services-manager
 ```
 
 The script:
-1. installs PostgreSQL and Node.js from apt and keeps Postgres on localhost
+1. installs PostgreSQL from apt and Node.js 22 LTS from NodeSource (the official Node.js packages), and keeps Postgres on localhost
 2. creates the `services_manager` database and role with a random password, written to `web/.env.local` (mode 600)
 3. creates the schema and runs the migrations
 4. builds the app
-5. installs and starts `services-manager.service` and the nightly backup timer
+5. installs and starts `services-manager.service` and the backup scheduler timer
 6. caps the system journal at 200 MB
 
 Then open `http://<pi-ip>:3000`. **The first visit runs the setup wizard**, which asks for your company details and creates the owner account. Next, follow the in-app **Help → Getting started checklist**.
@@ -70,7 +70,7 @@ For each technician: install Tailscale on the phone, sign it in to your tailnet,
 cd ~/code/services-manager
 git pull && ./deploy/setup-pi.sh --update
 ```
-`--update` backs up the database first, then installs packages, migrates, rebuilds and restarts.
+`--update` backs up the database and photos first, then builds the new version into `releases/<time>/` while the old one keeps running. It then stops the app, migrates, switches the `current` symlink and health-checks the new release. If the check fails, it switches back to the previous release automatically and tells you how to restore the pre-update backup if needed. The last 3 releases and 5 pre-update backups are kept. If the Pi has an older Node.js, the update first installs Node.js 22 LTS from NodeSource and reinstalls packages for it.
 
 ## Operating
 
@@ -79,14 +79,28 @@ git pull && ./deploy/setup-pi.sh --update
 | Status / restart | `sudo systemctl status services-manager` / `sudo systemctl restart services-manager` |
 | Logs (JSON lines) | `journalctl -u services-manager -f` |
 | Health check | `curl http://127.0.0.1:3000/api/health` → `{"ok":true}` |
-| Back up now | `sudo systemctl start services-manager-backup` |
-| List backups | `ls -lh /var/backups/services-manager` |
-| Next backup | `systemctl list-timers services-manager-backup` |
-| Restore | `sudo ./deploy/restore.sh /var/backups/services-manager/<file>.dump` |
+| Back up now | **Backups → Back up now**, or `cd web && npm run backup` |
+| List backups | **Backups** page, or `cd web && npm run backup -- --list` |
+| Scheduler log | `journalctl -u services-manager-backup -n 20` |
+| Restore | `sudo ./deploy/restore.sh /var/lib/services-manager/backups/<file>.dump` |
+| Offsite copies | `cd web && npm run offsite -- status \| test \| run \| list \| fetch latest` |
+| Problems needing attention | `cd web && npm run alert -- --status` |
+| Recover onto a new Pi | [docs/DISASTER_RECOVERY.md](docs/DISASTER_RECOVERY.md) |
 
-**Backups** run nightly at about 2:30 AM as compressed `pg_dump` files, and the newest 14 days are kept. Each dump is verified as readable before it is kept. `restore.sh` asks you to type `RESTORE`, takes a safety backup of the current data, stops the app, restores, and restarts it.
+### Backups
+Owners manage backups on the **Backups** page (Admin section of the menu):
+- **Schedule:** every 6 or 12 hours, daily or weekly, at a chosen time in the company time zone. You also choose how many scheduled backups to keep (default: daily at 02:30, keep 14). The page shows the next run, the last result and disk usage.
+- **Back up now**, plus **Download** and **Delete** for any backup. Downloads stream the `.dump` file to your computer and are recorded in the audit log.
+- **Restoring** is done on the server. It replaces all data, so it is deliberately not a button: `restore.sh` asks you to type `RESTORE`, takes a safety backup first, stops the app, restores and restarts it. To restore a downloaded file, copy it back to the Pi first.
 
-> Backups live on the Pi's own storage, so they protect against mistakes and bad updates, not against the SD card or disk failing. Copy a recent dump somewhere else from time to time.
+How it works: the app's own database role runs `pg_dump -Fc` into `/var/lib/services-manager/backups` (app-owned, mode 700; set with `SM_BACKUP_DIR`). Each dump is checked with `pg_restore --list` before it is kept. A systemd timer runs `npm run backup -- --scheduled` every 15 minutes, which backs up only when the schedule says one is due (a failed attempt is retried after an hour). Scheduled backups beyond the keep count are pruned; manual, pre-update and pre-restore backups are kept until you delete them. `setup-pi.sh --update` always takes a pre-update backup first.
+
+**Offsite copies** (Backups → Offsite copy) send each backup to an S3-compatible bucket (Backblaze B2, AWS S3, Wasabi, Cloudflare R2) or a USB drive under `/media` or `/mnt`. Everything sent is encrypted with AES-256-GCM, using a key derived (scrypt) from a passphrase the owner chooses and keeps. Photos are uploaded once and shared between copies. A dump is uploaded last, so its presence marks a complete copy. Retention keeps the newest N copies and deletes photos no kept copy refers to. Runs from the same 15-minute timer (after every backup, daily or weekly) or on demand. Recovery needs only the storage login and the passphrase: see [docs/DISASTER_RECOVERY.md](docs/DISASTER_RECOVERY.md).
+
+> Without an offsite copy, backups protect against mistakes and bad updates, not against losing the Pi. The app shows a warning banner until one is set up.
+
+### Alerts
+The 15-minute timer also runs a health check: backups recent, offsite copies recent, email configured, disk space. Problems show as a banner for owners and office managers. Errors are emailed to the owner (Settings → Alerts), at most daily per problem, with a note when resolved. If the app or backup job crashes, systemd's `OnFailure` hook emails too. An optional **heartbeat URL** (e.g. healthchecks.io) is pinged every check, with `/fail` appended while there's an error, so you also hear about it if the Pi loses power.
 
 ## User management
 
@@ -130,13 +144,16 @@ npm run user -- signout alex
   - Invoices, payments and voids
   - Job status changes and scheduling
   - Work-order signatures, and customer and equipment changes
+- **Backups (owner).** Schedule, back up now, download and delete from the web console; restore on the server.
 - **Help center.** In-app guides filtered by role and searchable, with a **?** link on every page. The mobile app has its own offline help screen.
 
 ## Security
 
 - **Network:** reachable only over Tailscale (WireGuard plus HTTPS). No router ports are opened, the app binds to 127.0.0.1, and Postgres listens on localhost.
 - **Passwords:** scrypt hashes; minimum 10 characters for new passwords; temporary passwords must be changed at first sign-in.
-- **Sign-in throttling:** after 5 failures in 15 minutes, a username + IP pair is blocked for 15 minutes. The counter is stored in Postgres, so it survives restarts.
+- **Sign-in throttling:** after 5 failures in 15 minutes, a username + IP pair is blocked for 15 minutes. The counter is stored in Postgres, so it survives restarts. The client IP comes from the TCP connection; `X-Forwarded-For` is only trusted from `SM_TRUSTED_PROXIES` (default: localhost, i.e. `tailscale serve`), so clients can't spoof it.
+- **Stored credentials:** the SMTP password and offsite storage secret/passphrase are encrypted (AES-256-GCM) with `SM_SECRET_KEY` from `.env.local`, which is not in the database or its backups.
+- **Service sandbox:** systemd runs the app with a read-only system and home directory, writable only `/var/lib/services-manager`, its release folder and `/media`/`/mnt`. It also gets no capabilities, private `/tmp` and devices, and a 2 GB memory cap. Photo processing is limited to two images at a time.
 - **Sessions:** random 256-bit tokens, stored only as SHA-256 hashes. Cookies are httpOnly and SameSite=Lax, and Secure over HTTPS.
 - **Cross-site requests:** browser writes must come from the app's own origin (Origin / Fetch-Metadata check).
 - **Security headers:** a Content Security Policy, HSTS, `X-Frame-Options: DENY`, nosniff, a strict referrer policy and a restrictive permissions policy.
@@ -146,9 +163,10 @@ npm run user -- signout alex
 ### Known limitations
 - No online card processing. Payments taken elsewhere are recorded manually.
 - Signature capture records the terms, signature image, typed name and timestamp, but has **not** been reviewed for ESIGN/UETA compliance.
-- No SMS or email notifications yet. Invoices are printed or saved as PDF and emailed by hand.
+- No SMS. Invoices are emailed (PDF attached) through your own SMTP server, or printed.
 - The mobile app is online-only (no offline queue).
-- Tax is a single company-wide rate (no per-jurisdiction lookup).
+- Tax is a single company-wide rate applied to taxable items (no per-jurisdiction lookup).
+- Lists (jobs, invoices, customers) load in full; fine for a single company's volume for years, but not paginated.
 
 ## Project structure
 
@@ -156,20 +174,21 @@ npm run user -- signout alex
 services-manager/
 ├── db/
 │   ├── schema.sql                 # Base schema (applied automatically on an empty database)
-│   └── migrations/                # Ordered, idempotent migrations (001–011)
+│   └── migrations/                # Ordered, idempotent migrations (001–012)
 ├── deploy/
 │   ├── setup-pi.sh                # Install / --update / --demo
 │   ├── tailscale.sh               # HTTPS remote access
-│   ├── backup.sh, restore.sh      # Nightly backups and restore
+│   ├── backup.sh, restore.sh      # Back up now / restore (schedule is on the Backups page)
 │   └── *.service, *.timer         # systemd units
 ├── web/                           # Next.js app (UI + API)
 │   ├── app/                       # Pages (dispatch, schedule, customers, agreements, work orders,
-│   │   │                          #   invoices, price book, dashboard, users, settings, audit, help, setup)
+│   │   │                          #   invoices, price book, dashboard, users, settings, backups, audit, help, setup)
 │   │   └── api/                   # Route handlers
 │   ├── lib/                       # auth, db (with retry), pricing, tenant settings, audit, errors, help content
 │   ├── proxy.ts                   # Setup gate, cross-site check, sign-in redirect
-│   └── scripts/                   # migrate, seed (demo only), user-admin CLI
+│   └── scripts/                   # migrate, seed (demo only), user-admin and backup CLIs
 ├── mobile/                        # Flutter technician app
+├── docs/DISASTER_RECOVERY.md      # Rebuilding on a new Pi from an offsite copy
 └── docs/history/                  # Notes from the original Snowflake-hosted prototype
 ```
 
@@ -180,7 +199,15 @@ cd web
 npm run dev      # http://localhost:3000, uses web/.env.local
 npm test         # unit tests
 npm run build    # production build (type-checked)
+
+# Integration tests against a real database. They create and delete their own
+# throwaway company, so a dev database is safe:
+TEST_DATABASE_URL="$DATABASE_URL" npm test
 ```
+
+CI (`.github/workflows/ci.yml`) runs on every push and pull request:
+- **Web:** typecheck; unit and integration tests against PostgreSQL 17; migrations on a fresh database, run twice to prove they're idempotent; production build; `npm audit`; shell script syntax.
+- **Mobile:** `flutter analyze`.
 
 Mobile: see `mobile/README.md`.
 

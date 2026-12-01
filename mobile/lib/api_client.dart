@@ -147,6 +147,26 @@ class ApiClient {
     return _handle(res);
   }
 
+  /// Headers for loading protected images (e.g. `Image.network(url, headers: apiClient.authHeaders)`).
+  Map<String, String> get authHeaders => _token == null ? {} : {"Authorization": "Bearer $_token"};
+
+  /// Absolute URL for an API path.
+  String url(String path) => "$baseUrl$path";
+
+  /// Upload one photo as multipart/form-data to /api/photos.
+  Future<dynamic> uploadPhoto({
+    required List<int> bytes,
+    required String filename,
+    required Map<String, String> fields,
+  }) async {
+    final req = http.MultipartRequest("POST", _uri("/api/photos"))
+      ..headers.addAll(authHeaders)
+      ..fields.addAll(fields)
+      ..files.add(http.MultipartFile.fromBytes("file", bytes, filename: filename));
+    final streamed = await req.send().timeout(const Duration(minutes: 2));
+    return _handle(await http.Response.fromStream(streamed));
+  }
+
   Future<dynamic> patch(String path, Map<String, dynamic> body) async {
     final res = await http.patch(_uri(path), headers: _headers, body: jsonEncode(body));
     return _handle(res);

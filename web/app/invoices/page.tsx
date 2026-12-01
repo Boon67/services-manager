@@ -10,6 +10,9 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import Link from "next/link"
 import { useCompany } from "@/components/company"
 import { HelpLink } from "@/components/help-link"
+import { SearchSelect } from "@/components/search-select"
+import { FilterSelect, SortableHead, TableToolbar, noMatchText, useTableControls } from "@/components/data-table"
+import { formatDay } from "@/lib/dates"
 
 export const dynamic = "force-dynamic"
 
@@ -24,6 +27,7 @@ interface PriceBookItem {
   name: string
   unit_price: string
   item_type: string
+  taxable: boolean
 }
 interface WorkOrderLine {
   description: string
@@ -52,12 +56,19 @@ interface Invoice {
   customer_name: string
   job_type: string
   work_order_number: string | null
+  created_at: string
+  sent_at: string | null
+  sent_via: string | null
+  auto_created: boolean
+  customer_email: string | null
 }
 interface LineDraft {
   priceBookItemId: string
   description: string
   quantity: number
   unitPrice: number
+  /** Preview only; the server re-reads taxability from the price book. */
+  taxable: boolean
 }
 
 async function fetchJson<T>(url: string): Promise<T> {
@@ -114,7 +125,7 @@ function FromWorkOrder({ workOrder, onCreate, pending }: { workOrder: WorkOrder;
         </div>
       </div>
       <Button onClick={onCreate} disabled={pending}>
-        {pending ? "Creating…" : `Invoice from ${workOrder.work_order_number}`}
+        {pending ? "Creating…" : `Draft invoice from ${workOrder.work_order_number}`}
       </Button>
     </div>
   )
@@ -129,26 +140,27 @@ function ManualLines({ priceBook, onCreate, pending }: { priceBook: PriceBookIte
   const addLine = () => {
     const item = priceBook.find((p) => p.price_book_item_id === selectedItem)
     if (!item || !(quantity > 0)) return
-    setLines((prev) => [...prev, { priceBookItemId: item.price_book_item_id, description: item.name, quantity, unitPrice: Number(item.unit_price) }])
+    setLines((prev) => [...prev, { priceBookItemId: item.price_book_item_id, description: item.name, quantity, unitPrice: Number(item.unit_price), taxable: item.taxable }])
   }
 
   const { data: company } = useCompany()
   const taxRatePct = company?.taxRatePct ?? 0
   const subtotal = lines.reduce((sum, l) => sum + l.quantity * l.unitPrice, 0)
-  const tax = Math.round(subtotal * taxRatePct) / 100
+  const taxableSubtotal = lines.reduce((sum, l) => (l.taxable ? sum + l.quantity * l.unitPrice : sum), 0)
+  const tax = Math.round(taxableSubtotal * taxRatePct) / 100
 
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">No work order on this job — add the billable items directly.</p>
       <div className="flex flex-wrap items-end gap-2">
-        <select className={inputClass} value={selectedItem} onChange={(e) => setSelectedItem(e.target.value)}>
-          <option value="">Choose price book item…</option>
-          {priceBook.map((p) => (
-            <option key={p.price_book_item_id} value={p.price_book_item_id}>
-              {p.name} ({currency(p.unit_price)})
-            </option>
-          ))}
-        </select>
+        <SearchSelect
+          className="min-w-72 flex-1"
+          ariaLabel="Price book item"
+          placeholder="Type to find a part or service…"
+          value={selectedItem}
+          onChange={setSelectedItem}
+          options={priceBook.map((p) => ({ value: p.price_book_item_id, label: p.name, hint: `${currency(p.unit_price)} · ${p.item_type.toLowerCase()}` }))}
+        />
         <input
           type="number"
           min={1}
@@ -198,7 +210,7 @@ function ManualLines({ priceBook, onCreate, pending }: { priceBook: PriceBookIte
       )}
 
       <Button onClick={() => onCreate(lines)} disabled={lines.length === 0 || pending}>
-        {pending ? "Creating…" : "Create & send invoice"}
+        {pending ? "Creating…" : "Create draft invoice"}
       </Button>
     </div>
   )
@@ -215,23 +227,23 @@ function CreateInvoiceCard({
   workOrders: WorkOrder[]
   priceBook: PriceBookItem[]
   initialJobId: string
-  onCreated: () => void
+  onCreated: (invoiceNumber: string) => void
 }) {
   const [jobId, setJobId] = useState(initialJobId)
   useEffect(() => setJobId(initialJobId), [initialJobId])
 
   const create = useMutation({
     mutationFn: (lineItems?: LineDraft[]) => postJson("/api/invoices", { jobId, lineItems }),
-    onSuccess: () => {
+    onSuccess: (r: { invoiceNumber: string }) => {
       setJobId("")
-      onCreated()
+      onCreated(r.invoiceNumber)
     },
   })
 
   if (completedJobs.length === 0) {
     return (
       <Alert>
-        <AlertDescription>No completed jobs are waiting for an invoice right now.</AlertDescription>
+        <AlertDescription>No completed jobs are waiting for an invoice right now. Jobs with a signed work order are drafted automatically and appear under Ready to send.</AlertDescription>
       </Alert>
     )
   }
@@ -243,22 +255,24 @@ function CreateInvoiceCard({
     <Card>
       <CardHeader>
         <CardTitle>Build an invoice</CardTitle>
-        <CardDescription>Pick a completed job. Jobs with an approved work order are billed exactly as signed.</CardDescription>
+        <CardDescription>Completed jobs with a signed work order are drafted automatically. Pick any other completed job to bill it here.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        <select className={`${inputClass} w-full`} value={jobId} onChange={(e) => setJobId(e.target.value)}>
-          <option value="">Choose a completed job…</option>
-          {completedJobs.map((j) => {
-            const wo = workOrders.find((w) => w.job_id === j.job_id)
-            return (
-              <option key={j.job_id} value={j.job_id}>
-                {j.job_type} — {j.customer_name}
-                {wo ? ` (${wo.work_order_number}: ${wo.status})` : ""}
-              </option>
-            )
-          })}
-        </select>
 
+        <SearchSelect
+          ariaLabel="Completed job"
+          placeholder="Type a customer or job type…"
+          value={jobId}
+          onChange={setJobId}
+          options={completedJobs.map((j) => {
+            const wo = workOrders.find((w) => w.job_id === j.job_id)
+            return {
+              value: j.job_id,
+              label: `${j.customer_name} — ${j.job_type}`,
+              hint: wo ? `${wo.work_order_number}: ${wo.status.toLowerCase()}` : "No work order — enter lines",
+            }
+          })}
+        />
         {jobId &&
           (workOrder?.status === "APPROVED" ? (
             <FromWorkOrder workOrder={workOrder} onCreate={() => create.mutate(undefined)} pending={create.isPending} />
@@ -367,7 +381,7 @@ function PaymentHistory({ invoiceId, onChange }: { invoiceId: string; onChange: 
         <div key={p.payment_id} className={`flex items-center gap-2 ${p.voided_at ? "line-through opacity-60" : ""}`}>
           <span className="font-medium">{currency(p.amount)}</span>
           <span>{p.payment_method.toLowerCase()}{p.reference ? ` #${p.reference}` : ""}</span>
-          <span className="text-muted-foreground">{new Date(p.received_on).toLocaleDateString(undefined, { timeZone: "UTC" })} · {p.recorded_by_name ?? "—"}</span>
+          <span className="text-muted-foreground">{formatDay(p.received_on)} · {p.recorded_by_name ?? "—"}</span>
           {p.voided_at ? (
             <span className="no-underline text-destructive" title={p.void_reason ?? ""}>voided by {p.voided_by_name}: {p.void_reason}</span>
           ) : (
@@ -386,11 +400,90 @@ function PaymentHistory({ invoiceId, onChange }: { invoiceId: string; onChange: 
   )
 }
 
+/** Email the invoice PDF to the customer, or record that it was delivered another way. */
+function SendInvoice({ invoice, emailReady, onDone, compact }: { invoice: Invoice; emailReady: boolean; onDone: (msg: string) => void; compact?: boolean }) {
+  const [to, setTo] = useState(invoice.customer_email ?? "")
+  const [open, setOpen] = useState(!compact)
+  const send = useMutation({
+    mutationFn: (body: Record<string, unknown>) => postJson(`/api/invoices/${invoice.invoice_id}/send`, body),
+    onSuccess: (r: { channel: string; recipient: string | null }) =>
+      onDone(r.channel === "EMAIL" ? `${invoice.invoice_number} emailed to ${r.recipient}.` : `${invoice.invoice_number} marked as sent.`),
+  })
+  if (!open) {
+    return (
+      <button type="button" className="text-muted-foreground hover:underline" onClick={() => setOpen(true)}>
+        Email again
+      </button>
+    )
+  }
+  return (
+    <div className="flex flex-col gap-1.5 min-w-72">
+      <div className="flex gap-2">
+        <input type="email" className={`${inputClass} flex-1`} aria-label="Send to" placeholder="customer@example.com"
+          value={to} onChange={(e) => setTo(e.target.value)} disabled={!emailReady} />
+        <Button size="sm" disabled={send.isPending || !emailReady || !to.trim()} onClick={() => send.mutate({ channel: "EMAIL", to: to.trim() })}>
+          {send.isPending ? "Sending…" : "Email PDF"}
+        </Button>
+      </div>
+      <div className="flex gap-3 text-xs items-center">
+        {invoice.status === "DRAFT" && (
+          <button type="button" className="text-muted-foreground hover:underline" disabled={send.isPending}
+            onClick={() => {
+              const note = window.prompt("How was it delivered? (e.g. handed to customer, mailed)", "Handed to customer")
+              if (note !== null) send.mutate({ channel: "MANUAL", note })
+            }}>
+            Mark sent without email
+          </button>
+        )}
+        {compact && <button type="button" className="text-muted-foreground hover:underline" onClick={() => setOpen(false)}>Cancel</button>}
+        {!emailReady && <span className="text-amber-700 dark:text-amber-400">Email isn&apos;t set up — the owner can turn it on in Settings.</span>}
+      </div>
+      {send.error && <p className="text-xs text-destructive">{(send.error as Error).message}</p>}
+    </div>
+  )
+}
+
+/** Drafts waiting to go to the customer — auto-created when a signed job is completed. */
+function ReadyToSend({ drafts, emailReady, onSent }: { drafts: Invoice[]; emailReady: boolean; onSent: (msg: string) => void }) {
+  if (drafts.length === 0) return null
+  return (
+    <Card className="border-blue-300 dark:border-blue-900">
+      <CardHeader>
+        <CardTitle>Ready to send ({drafts.length})</CardTitle>
+        <CardDescription>Check each draft, then email it to the customer with the PDF attached.</CardDescription>
+      </CardHeader>
+      <CardContent className="divide-y">
+        {drafts.map((inv) => (
+          <div key={inv.invoice_id} className="py-3 first:pt-0 last:pb-0 flex flex-wrap items-start justify-between gap-4">
+            <div className="text-sm">
+              <div>
+                <Link href={`/invoices/${inv.invoice_id}`} className="font-mono hover:underline">{inv.invoice_number}</Link>
+                <span className="font-medium"> · {inv.customer_name}</span> · {currency(inv.total)}
+              </div>
+              <div className="text-xs text-muted-foreground">
+                {inv.job_type}{inv.work_order_number ? ` · from ${inv.work_order_number}` : ""}
+                {inv.auto_created ? " · drafted automatically when the job was completed" : ""}
+              </div>
+              <div className="flex gap-3 text-xs mt-1">
+                <Link href={`/invoices/${inv.invoice_id}`} className="text-muted-foreground hover:underline">Review</Link>
+                <a href={`/api/invoices/${inv.invoice_id}/pdf`} target="_blank" rel="noopener" className="text-muted-foreground hover:underline">PDF</a>
+              </div>
+            </div>
+            <SendInvoice invoice={inv} emailReady={emailReady} onDone={onSent} />
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  )
+}
+
 export default function InvoicesPage() {
   const queryClient = useQueryClient()
   const [initialJobId, setInitialJobId] = useState("")
   const [payingId, setPayingId] = useState<string | null>(null)
   const [historyId, setHistoryId] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [statusFilter, setStatusFilter] = useState("")
 
   // Deep link from the Work Orders page: /invoices?jobId=...
   useEffect(() => {
@@ -400,7 +493,31 @@ export default function InvoicesPage() {
   const jobsQuery = useQuery({ queryKey: ["jobs"], queryFn: () => fetchJson<Job[]>("/api/jobs") })
   const priceBookQuery = useQuery({ queryKey: ["pricebook"], queryFn: () => fetchJson<PriceBookItem[]>("/api/pricebook") })
   const workOrdersQuery = useQuery({ queryKey: ["work-orders"], queryFn: () => fetchJson<WorkOrder[]>("/api/work-orders") })
-  const invoicesQuery = useQuery({ queryKey: ["invoices"], queryFn: () => fetchJson<Invoice[]>("/api/invoices") })
+  const invoicesQuery = useQuery({ queryKey: ["invoices"], queryFn: () => fetchJson<Invoice[]>("/api/invoices"), refetchInterval: 60_000 })
+  const emailStatus = useQuery({ queryKey: ["email-status"], queryFn: () => fetchJson<{ ready: boolean }>("/api/settings/email/status") })
+  const emailReady = emailStatus.data?.ready ?? false
+  // Keyed on sent_at, not status: a draft paid on site is PAID but still needs sending.
+  const drafts = (invoicesQuery.data ?? []).filter((i) => !i.sent_at && i.status !== "VOID")
+  const table = useTableControls(invoicesQuery.data, {
+    filter: (i) =>
+      !statusFilter ||
+      (statusFilter === "UNSENT"
+        ? !i.sent_at && i.status !== "VOID"
+        : statusFilter === "OPEN"
+          ? ["DRAFT", "SENT", "PARTIALLY_PAID"].includes(i.status)
+          : i.status === statusFilter),
+    search: (i) => [i.invoice_number, i.customer_name, i.job_type, i.work_order_number, i.customer_email, i.status],
+    sorters: {
+      number: (i) => i.invoice_number,
+      customer: (i) => i.customer_name,
+      job: (i) => i.job_type,
+      status: (i) => i.status,
+      total: (i) => Number(i.total),
+      balance: (i) => (i.status === "PAID" ? 0 : Number(i.balance_due)),
+      date: (i) => i.created_at,
+    },
+    initialSort: { key: "date", dir: "desc" },
+  })
 
   const completedJobs = (jobsQuery.data ?? []).filter((j) => j.status === "COMPLETED")
   const refresh = () => {
@@ -414,7 +531,7 @@ export default function InvoicesPage() {
         <div>
           <h1 className="text-2xl font-semibold">Invoices</h1>
           <p className="text-sm text-muted-foreground">
-            Record payments taken in person or on your card terminal. No card details are stored here.
+            Review drafts, email invoices to customers and record payments. No card details are stored here.
           </p>
         </div>
         <HelpLink slug="invoices-payments" />
@@ -422,12 +539,24 @@ export default function InvoicesPage() {
 
       {invoicesQuery.error && <p className="text-sm text-destructive">{(invoicesQuery.error as Error).message}</p>}
 
+      {notice && (
+        <Alert>
+          <AlertDescription className="flex justify-between gap-4">
+            <span>{notice}</span>
+            <button type="button" className="text-muted-foreground hover:underline" onClick={() => setNotice(null)}>Dismiss</button>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      <ReadyToSend drafts={drafts} emailReady={emailReady} onSent={(msg) => { setNotice(msg); refresh() }} />
+
       <CreateInvoiceCard
         completedJobs={completedJobs}
         workOrders={workOrdersQuery.data ?? []}
         priceBook={priceBookQuery.data ?? []}
         initialJobId={initialJobId}
-        onCreated={() => {
+        onCreated={(num: string) => {
+          setNotice(`Draft ${num} created. Review it and send it from Ready to send.`)
           refresh()
           queryClient.invalidateQueries({ queryKey: ["jobs"] })
         }}
@@ -438,21 +567,31 @@ export default function InvoicesPage() {
           <CardTitle>All invoices</CardTitle>
         </CardHeader>
         <CardContent>
+          <TableToolbar search={table.search} onSearch={table.setSearch} placeholder="Search invoice #, customer, job…" shown={table.rows.length} total={table.total}>
+            <FilterSelect label="Status" value={statusFilter} onChange={setStatusFilter} options={[
+              { value: "UNSENT", label: "Not sent yet" },
+              { value: "OPEN", label: "Balance due" },
+              { value: "SENT", label: "Sent" },
+              { value: "PARTIALLY_PAID", label: "Partially paid" },
+              { value: "PAID", label: "Paid" },
+              { value: "VOID", label: "Void" },
+            ]} />
+          </TableToolbar>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Invoice #</TableHead>
-                <TableHead>Customer</TableHead>
-                <TableHead>Job</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Total</TableHead>
-                <TableHead>Balance due</TableHead>
+                <SortableHead label="Invoice #" sortKey="number" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Customer" sortKey="customer" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Job" sortKey="job" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Status" sortKey="status" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Total" sortKey="total" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Balance due" sortKey="balance" sort={table.sort} onSort={table.toggleSort} />
                 <TableHead />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(invoicesQuery.data ?? []).map((inv) => {
-                const payable = inv.status === "SENT" || inv.status === "PARTIALLY_PAID"
+              {table.rows.map((inv) => {
+                const payable = inv.status === "DRAFT" || inv.status === "SENT" || inv.status === "PARTIALLY_PAID"
                 const hasPayments = inv.status === "PARTIALLY_PAID" || inv.status === "PAID" || Number(inv.balance_due) < Number(inv.total)
                 return (
                   <TableRow key={inv.invoice_id}>
@@ -463,7 +602,15 @@ export default function InvoicesPage() {
                     <TableCell>{inv.customer_name}</TableCell>
                     <TableCell>{inv.job_type}</TableCell>
                     <TableCell>
-                      <Badge className={invoiceStatusColor[inv.status] ?? ""}>{inv.status}</Badge>
+                      <Badge className={invoiceStatusColor[inv.status] ?? ""}>{inv.status === "DRAFT" ? "DRAFT · not sent" : inv.status}</Badge>
+                      {!inv.sent_at && inv.status !== "DRAFT" && inv.status !== "VOID" && (
+                        <div className="text-xs text-muted-foreground mt-1">Not sent yet</div>
+                      )}
+                      {inv.sent_at && (
+                        <div className="text-xs text-muted-foreground mt-1">
+                          {inv.sent_via === "EMAIL" ? "Emailed" : "Sent"} {new Date(inv.sent_at).toLocaleDateString()}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="font-medium">{currency(inv.total)}</TableCell>
                     <TableCell>{payable ? currency(inv.balance_due) : "—"}</TableCell>
@@ -486,6 +633,10 @@ export default function InvoicesPage() {
                         ))}
                       <div className="flex gap-3 text-xs">
                         <Link href={`/invoices/${inv.invoice_id}`} className="text-muted-foreground hover:underline">View / print</Link>
+                        <a href={`/api/invoices/${inv.invoice_id}/pdf`} target="_blank" rel="noopener" className="text-muted-foreground hover:underline">PDF</a>
+                        {inv.sent_at && inv.status !== "VOID" && emailReady && (
+                          <SendInvoice compact invoice={inv} emailReady={emailReady} onDone={(msg) => { setNotice(msg); refresh() }} />
+                        )}
                         {hasPayments && (
                           <button type="button" className="text-muted-foreground hover:underline"
                             onClick={() => setHistoryId(historyId === inv.invoice_id ? null : inv.invoice_id)}>
@@ -498,10 +649,10 @@ export default function InvoicesPage() {
                   </TableRow>
                 )
               })}
-              {!invoicesQuery.isLoading && (invoicesQuery.data?.length ?? 0) === 0 && (
+              {!invoicesQuery.isLoading && table.rows.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={7} className="text-center text-muted-foreground py-8">
-                    No invoices yet.
+                    {noMatchText(table.total, "No invoices yet.")}
                   </TableCell>
                 </TableRow>
               )}

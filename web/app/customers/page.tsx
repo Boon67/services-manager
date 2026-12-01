@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { FilterSelect, SortableHead, TableToolbar, noMatchText, useTableControls } from "@/components/data-table"
 import { HelpLink } from "@/components/help-link"
 
 export const dynamic = "force-dynamic"
@@ -127,15 +128,22 @@ function NewCustomerCard({ onDone }: { onDone: () => void }) {
 export default function CustomersPage() {
   const queryClient = useQueryClient()
   const [showForm, setShowForm] = useState(false)
-  const [search, setSearch] = useState("")
+  const [typeFilter, setTypeFilter] = useState("")
   const { data, error, isLoading } = useQuery({ queryKey: ["customers"], queryFn: fetchCustomers })
 
-  const term = search.trim().toLowerCase()
-  const customers = (data ?? []).filter(
-    (c) =>
-      !term ||
-      [c.name, c.address, c.primary_phone, c.email].some((v) => v?.toLowerCase().includes(term)),
-  )
+  const table = useTableControls(data, {
+    filter: (c) => !typeFilter || c.customer_type === typeFilter,
+    search: (c) => [c.name, c.address, c.primary_phone, c.primary_phone?.replace(/\D/g, ""), c.email, c.access_notes, c.hazard_notes],
+    sorters: {
+      name: (c) => c.name,
+      type: (c) => c.customer_type,
+      address: (c) => c.address,
+      phone: (c) => c.primary_phone,
+      jobs: (c) => Number(c.job_count),
+    },
+    initialSort: { key: "name", dir: "asc" },
+  })
+  const customers = table.rows
 
   return (
     <main className="p-6 max-w-6xl mx-auto space-y-6">
@@ -165,27 +173,23 @@ export default function CustomersPage() {
           <div>
             <CardTitle>All customers</CardTitle>
             <CardDescription>
-              {term ? `${customers.length} of ${data?.length ?? 0}` : (data?.length ?? 0)} customers on file.
+              {data?.length ?? 0} customers on file.
             </CardDescription>
           </div>
-          <input
-            type="search"
-            placeholder="Search name, address, phone…"
-            className="border rounded-md h-9 px-2 text-sm bg-background w-64"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
         </CardHeader>
         <CardContent>
+          <TableToolbar search={table.search} onSearch={table.setSearch} placeholder="Search name, address, phone, email…" shown={customers.length} total={table.total}>
+            <FilterSelect label="Type" value={typeFilter} onChange={setTypeFilter} options={[{ value: "RESIDENTIAL", label: "Residential" }, { value: "COMMERCIAL", label: "Commercial" }]} />
+          </TableToolbar>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Address</TableHead>
-                <TableHead>Phone</TableHead>
+                <SortableHead label="Name" sortKey="name" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Type" sortKey="type" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Address" sortKey="address" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Phone" sortKey="phone" sort={table.sort} onSort={table.toggleSort} />
                 <TableHead>Notes</TableHead>
-                <TableHead>Jobs</TableHead>
+                <SortableHead label="Jobs" sortKey="jobs" sort={table.sort} onSort={table.toggleSort} />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -212,7 +216,7 @@ export default function CustomersPage() {
               {!isLoading && customers.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={6} className="text-center text-muted-foreground py-8">
-                    {term ? "No customers match that search." : "No customers yet."}
+                    {noMatchText(table.total, "No customers yet.")}
                   </TableCell>
                 </TableRow>
               )}

@@ -7,7 +7,9 @@ import { Button } from "@/components/ui/button"
 import { useCompany, type CompanySettings } from "@/components/company"
 import { fetchMe } from "@/components/user-menu"
 import { HelpLink } from "@/components/help-link"
+import { EmailSettingsCard } from "@/components/email-settings"
 import { useQuery } from "@tanstack/react-query"
+import { AlertSettingsCard } from "@/components/alert-settings"
 
 export const dynamic = "force-dynamic"
 
@@ -74,7 +76,7 @@ export default function SettingsPage() {
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Settings</h1>
-          <p className="text-sm text-muted-foreground">Company details shown on invoices, plus tax and payment terms.</p>
+          <p className="text-sm text-muted-foreground">Company details shown on invoices, tax and payment terms, and invoice email.</p>
         </div>
         <HelpLink slug="settings" />
       </div>
@@ -125,6 +127,9 @@ export default function SettingsPage() {
           {save.error && <span className="text-sm text-destructive">{(save.error as Error).message}</span>}
         </div>
       </form>
+
+      <EmailSettingsCard />
+      <AlertSettingsCard />
     </main>
   )
 }

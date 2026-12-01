@@ -1,10 +1,10 @@
 [Unit]
-Description=Nightly Services Manager database backup
+Description=Check the Services Manager backup schedule every 15 minutes
 
 [Timer]
-OnCalendar=*-*-* 02:30:00
+OnCalendar=*:0/15
 Persistent=true
-RandomizedDelaySec=10m
+RandomizedDelaySec=60
 
 [Install]
 WantedBy=timers.target

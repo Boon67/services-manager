@@ -11,7 +11,12 @@
  *     agreement_id. A later price or tier change won't rewrite history.
  *
  * Tax uses a single company-wide rate (Settings → tax rate), passed in by the
- * caller. Per-jurisdiction tax lookup is out of scope.
+ * caller, and applies only to taxable lines: a price-book line follows its
+ * item's "Taxable" setting; ad-hoc lines are taxable. Per-jurisdiction tax
+ * lookup is out of scope.
+ *
+ * The service date is a calendar day ("YYYY-MM-DD") in the company's timezone
+ * — use `companyToday()` — so agreement coverage doesn't flip at UTC midnight.
  *
  * `query` is passed in rather than imported, so callers can run pricing inside
  * `withTransaction` (pass its `query`) or standalone (pass `queryPg`).
@@ -20,6 +25,8 @@
 
 import type { TxQuery } from "@/lib/db"
 import { HttpError } from "@/lib/errors"
+import { getCompany } from "@/lib/tenant"
+import { todayIn } from "@/lib/dates"
 
 export interface LineItemInput {
   priceBookItemId?: string
@@ -37,6 +44,7 @@ export interface PricedLine {
   unitPrice: number
   lineTotal: number
   agreementId: string | null
+  taxable: boolean
 }
 
 export interface PricingResult {
@@ -50,13 +58,21 @@ export interface PricingResult {
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
-/** Format a Date as YYYY-MM-DD so it compares cleanly against DATE columns. */
-const toDateString = (d: Date) => d.toISOString().slice(0, 10)
+/** Today's date in the company's timezone — the default service date. */
+export async function companyToday(): Promise<string> {
+  return todayIn((await getCompany())?.timezone ?? "America/Chicago")
+}
+
+/** Tax on the taxable lines only. */
+export function taxFor(lines: { lineTotal: number; taxable: boolean }[], taxRate: number): number {
+  const taxableSubtotal = lines.reduce((sum, l) => (l.taxable ? sum + l.lineTotal : sum), 0)
+  return round2(taxableSubtotal * taxRate)
+}
 
 export async function priceLineItems(
   tenantId: string,
   customerId: string,
-  serviceDate: Date,
+  serviceDate: string,
   items: LineItemInput[],
   query: TxQuery,
   taxRate = 0,
@@ -74,7 +90,7 @@ export async function priceLineItems(
        AND $3::date BETWEEN sa.start_date AND sa.end_date
      ORDER BY sa.start_date DESC
      LIMIT 1`,
-    [tenantId, customerId, toDateString(serviceDate)],
+    [tenantId, customerId, serviceDate],
   )
   const agreement = agreementRows[0]
   const agreementId = agreement?.agreement_id ?? null
@@ -84,14 +100,14 @@ export async function priceLineItems(
   // 3. Look up server-authoritative prices and item types for price-book lines.
   const ids = items.map((li) => li.priceBookItemId).filter((id): id is string => !!id)
   const priceRows = ids.length
-    ? await query<{ price_book_item_id: string; unit_price: string; item_type: string }>(
-        `SELECT price_book_item_id, unit_price, item_type FROM price_book_items
+    ? await query<{ price_book_item_id: string; unit_price: string; item_type: string; taxable: boolean }>(
+        `SELECT price_book_item_id, unit_price, item_type, taxable FROM price_book_items
          WHERE tenant_id = $1 AND is_active AND price_book_item_id = ANY($2::uuid[])`,
         [tenantId, ids],
       )
     : []
   const catalog = new Map(
-    priceRows.map((p) => [p.price_book_item_id, { unitPrice: Number(p.unit_price), itemType: p.item_type }]),
+    priceRows.map((p) => [p.price_book_item_id, { unitPrice: Number(p.unit_price), itemType: p.item_type, taxable: p.taxable }]),
   )
   const missing = ids.find((id) => !catalog.has(id))
   if (missing) throw new HttpError(400, "A price book item on this order no longer exists or has been retired. Remove it and add a current item.")
@@ -115,12 +131,13 @@ export async function priceLineItems(
       unitPrice,
       lineTotal: round2(li.quantity * unitPrice),
       agreementId,
+      taxable: item ? item.taxable : true,
     }
   })
 
   // 5. Totals.
   const subtotal = round2(lines.reduce((sum, l) => sum + l.lineTotal, 0))
-  const taxAmount = round2(subtotal * taxRate)
+  const taxAmount = taxFor(lines, taxRate)
   const total = round2(subtotal + taxAmount)
 
   return { lines, subtotal, taxAmount, total, agreementId, discountApplied }

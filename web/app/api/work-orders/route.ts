@@ -22,7 +22,9 @@ import { logAudit } from "@/lib/audit"
 import { handleRouteError } from "@/lib/errors"
 import { requireAppUser, assertRole, authErrorResponse } from "@/lib/auth"
 import { getTaxRate } from "@/lib/tenant"
-import { priceLineItems, type PricedLine } from "@/lib/pricing"
+import { priceLineItems, companyToday, type PricedLine } from "@/lib/pricing"
+import { autoDraftIfReady } from "@/lib/invoice-build"
+import { nextNumber } from "@/lib/numbering"
 
 export const dynamic = "force-dynamic"
 
@@ -30,9 +32,9 @@ export const dynamic = "force-dynamic"
 async function insertLine(query: TxQuery, workOrderId: string, tenantId: string, li: PricedLine) {
   await query(
     `INSERT INTO work_order_line_items
-       (work_order_id, tenant_id, price_book_item_id, description, quantity, unit_price, line_total, list_price, discount_pct, agreement_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-    [workOrderId, tenantId, li.priceBookItemId, li.description, li.quantity, li.unitPrice, li.lineTotal, li.listPrice, li.discountPct, li.agreementId],
+       (work_order_id, tenant_id, price_book_item_id, description, quantity, unit_price, line_total, list_price, discount_pct, agreement_id, taxable)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    [workOrderId, tenantId, li.priceBookItemId, li.description, li.quantity, li.unitPrice, li.lineTotal, li.listPrice, li.discountPct, li.agreementId, li.taxable],
   )
 }
 
@@ -143,19 +145,11 @@ export async function POST(req: Request) {
     }
 
     // Price-book lines are re-priced server-side, with any active agreement's member discount.
-    const priced = await priceLineItems(user.tenantId, customerId, new Date(), lineItems, queryPg, await getTaxRate())
+    const priced = await priceLineItems(user.tenantId, customerId, await companyToday(), lineItems, queryPg, await getTaxRate())
     const { subtotal, taxAmount, total } = priced
 
     const workOrderId = await withTransaction(async (query) => {
-      // Derive the next number from the highest existing suffix, not a row
-      // count — see the identical fix/comment in /api/invoices/route.ts.
-      const numberRows = await query<{ max_suffix: number | null }>(
-        `SELECT MAX(substring(work_order_number FROM 'WO-(\\d+)')::int) AS max_suffix
-         FROM work_orders WHERE tenant_id = $1`,
-        [user.tenantId],
-      )
-      const nextNumber = (numberRows[0]?.max_suffix ?? 0) + 1
-      const workOrderNumber = `WO-${String(nextNumber).padStart(4, "0")}`
+      const workOrderNumber = await nextNumber(query, user.tenantId, "workOrder")
 
       const tenantRows = await query<{ company_name: string }>("SELECT company_name FROM tenants WHERE tenant_id = $1", [
         user.tenantId,
@@ -226,7 +220,7 @@ export async function PATCH(req: Request) {
       if (!lineItems.every(isValidLine)) {
         return Response.json({ error: "Each line needs a description, a positive quantity and a non-negative price" }, { status: 400 })
       }
-      const priced = await priceLineItems(user.tenantId, existing.customer_id, new Date(), lineItems, queryPg, await getTaxRate())
+      const priced = await priceLineItems(user.tenantId, existing.customer_id, await companyToday(), lineItems, queryPg, await getTaxRate())
       const { subtotal, taxAmount, total } = priced
 
       const updated = await withTransaction(async (query) => {
@@ -259,15 +253,22 @@ export async function PATCH(req: Request) {
       if (!signatureImage.startsWith("data:image/png;base64,") || signatureImage.length > MAX_SIGNATURE_BYTES) {
         return Response.json({ error: "signatureImage must be a PNG data URL under 500 KB" }, { status: 400 })
       }
-      const rows = await queryPg(
-        `UPDATE work_orders
-         SET status = 'APPROVED', signature_image = $1, approved_by_name = $2, approved_at = now(), updated_at = now()
-         WHERE work_order_id = $3 AND tenant_id = $4 AND status IN ('DRAFT', 'SENT')
-         RETURNING work_order_id`,
-        [signatureImage, approvedByName.trim(), workOrderId, user.tenantId],
-      )
-      if (rows[0]) await logAudit(user, { action: "work_order.approve", entityType: "work_order", entityId: workOrderId, details: { signedBy: approvedByName.trim() } })
-      return rows[0] ? Response.json({ ok: true }) : alreadyFinal
+      const taxRate = await getTaxRate()
+      const approved = await withTransaction(async (query) => {
+        const rows = await query<{ job_id: string }>(
+          `UPDATE work_orders
+           SET status = 'APPROVED', signature_image = $1, approved_by_name = $2, approved_at = now(), updated_at = now()
+           WHERE work_order_id = $3 AND tenant_id = $4 AND status IN ('DRAFT', 'SENT')
+           RETURNING job_id`,
+          [signatureImage, approvedByName.trim(), workOrderId, user.tenantId],
+        )
+        if (!rows[0]) return null
+        await logAudit(user, { action: "work_order.approve", entityType: "work_order", entityId: workOrderId, details: { signedBy: approvedByName.trim() } }, query)
+        // Signed after the job was already completed: draft the invoice now.
+        const draft = await autoDraftIfReady(query, user, rows[0].job_id, taxRate)
+        return { ok: true, draftInvoice: draft ? { invoiceId: draft.invoiceId, invoiceNumber: draft.invoiceNumber } : null }
+      })
+      return approved ? Response.json(approved) : alreadyFinal
     }
 
     if (action === "decline") {

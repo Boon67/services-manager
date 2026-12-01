@@ -1,6 +1,8 @@
 import { queryPg, withTransaction } from "@/lib/db"
 import { handleRouteError } from "@/lib/errors"
 import { requireAppUser, assertRole, authErrorResponse } from "@/lib/auth"
+import { addMonths } from "@/lib/dates"
+import { nextNumber } from "@/lib/numbering"
 
 export const dynamic = "force-dynamic"
 
@@ -82,10 +84,13 @@ export async function POST(req: Request) {
       return Response.json({ error: "customerId, tierId, and startDate are required" }, { status: 400 })
     }
     const termMonths = body.termMonths ?? 12
-    const start = new Date(body.startDate + "T00:00:00Z")
-    const end = new Date(start)
-    end.setUTCMonth(end.getUTCMonth() + termMonths)
-    const endDate = end.toISOString().slice(0, 10)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(body.startDate) || Number.isNaN(Date.parse(body.startDate))) {
+      return Response.json({ error: "startDate must be a date (YYYY-MM-DD)" }, { status: 400 })
+    }
+    if (!Number.isInteger(termMonths) || termMonths < 1 || termMonths > 120) {
+      return Response.json({ error: "termMonths must be a whole number from 1 to 120" }, { status: 400 })
+    }
+    const endDate = addMonths(body.startDate, termMonths)
 
     const result = await withTransaction(async (query) => {
       // Verify customer and tier belong to this tenant
@@ -104,13 +109,7 @@ export async function POST(req: Request) {
       if (overlap[0]) return { error: "This customer already has an active agreement covering this period", status: 409 }
 
       // Generate agreement number
-      const numRows = await query<{ max_suffix: number | null }>(
-        `SELECT MAX(substring(agreement_number FROM 'MA-(\\d+)')::int) AS max_suffix
-         FROM service_agreements WHERE tenant_id = $1`,
-        [user.tenantId],
-      )
-      const nextNum = (numRows[0]?.max_suffix ?? 0) + 1
-      const agreementNumber = `MA-${String(nextNum).padStart(4, "0")}`
+      const agreementNumber = await nextNumber(query, user.tenantId, "agreement")
 
       const agRows = await query<{ agreement_id: string }>(
         `INSERT INTO service_agreements (tenant_id, customer_id, tier_id, agreement_number, status, start_date, end_date, created_by)

@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { FilterSelect, SortableHead, TableToolbar, noMatchText, useTableControls } from "@/components/data-table"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { fetchMe } from "@/components/user-menu"
 import { HelpLink } from "@/components/help-link"
@@ -75,6 +76,13 @@ export default function PriceBookPage() {
     enabled: !!me,
   })
   const refresh = () => qc.invalidateQueries({ queryKey: ["pricebook"] })
+  const [typeFilter, setTypeFilter] = useState("")
+  const table = useTableControls(data, {
+    filter: (i) => !typeFilter || i.item_type === typeFilter,
+    search: (i) => [i.name, i.description, i.item_type],
+    sorters: { name: (i) => i.name, type: (i) => i.item_type, price: (i) => Number(i.unit_price), taxable: (i) => i.taxable },
+    initialSort: { key: "name", dir: "asc" },
+  })
 
   const create = useMutation({
     mutationFn: (d: Draft) => send("/api/pricebook", "POST", { ...d, unitPrice: Number(d.unitPrice) }),
@@ -122,18 +130,21 @@ export default function PriceBookPage() {
           <CardDescription>{data?.filter((i) => i.is_active).length ?? 0} active items.</CardDescription>
         </CardHeader>
         <CardContent>
+          <TableToolbar search={table.search} onSearch={table.setSearch} placeholder="Search items…" shown={table.rows.length} total={table.total}>
+            <FilterSelect label="Type" value={typeFilter} onChange={setTypeFilter} options={TYPES.map(([value, label]) => ({ value, label }))} />
+          </TableToolbar>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Item</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Price</TableHead>
-                <TableHead>Taxable</TableHead>
+                <SortableHead label="Item" sortKey="name" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Type" sortKey="type" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Price" sortKey="price" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Taxable" sortKey="taxable" sort={table.sort} onSort={table.toggleSort} />
                 {canEdit && <TableHead />}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(data ?? []).map((item) =>
+              {table.rows.map((item) =>
                 editing === item.price_book_item_id ? (
                   <TableRow key={item.price_book_item_id}>
                     <TableCell colSpan={5}>
@@ -171,10 +182,10 @@ export default function PriceBookPage() {
                   </TableRow>
                 ),
               )}
-              {!isLoading && (data?.length ?? 0) === 0 && (
+              {!isLoading && table.rows.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={5} className="text-center text-muted-foreground py-8">
-                    No price book items yet.{canEdit ? " Add your first one above." : ""}
+                    {table.total ? noMatchText(table.total, "") : `No price book items yet.${canEdit ? " Add your first one above." : ""}`}
                   </TableCell>
                 </TableRow>
               )}

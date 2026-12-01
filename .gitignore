@@ -33,3 +33,7 @@ mobile/.packages
 
 # Scripts output
 web/scripts/*.cjs.map
+
+# Deploy: built releases and the symlink the service runs from (deploy/setup-pi.sh)
+/releases/
+/current

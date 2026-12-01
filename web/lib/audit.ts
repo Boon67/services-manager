@@ -19,8 +19,9 @@ export interface AuditEntry {
 
 export async function clientIp(): Promise<string | null> {
   try {
-    const h = await headers()
-    return h.get("x-forwarded-for")?.split(",")[0].trim() ?? h.get("x-real-ip") ?? null
+    // Set by scripts/client-ip.cjs, which overwrites any client-sent value and
+    // only honours X-Forwarded-For from a trusted proxy. Absent in `next dev`.
+    return (await headers()).get("x-sm-client-ip")
   } catch {
     return null
   }

@@ -50,7 +50,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Take photos of equipment and job sites for service documentation.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Attach existing photos to job notes and work orders.</string>
+	<string>Attach existing photos of equipment and job sites to the job.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>

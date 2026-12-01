@@ -6,7 +6,7 @@ import { useEffect, useState } from "react"
 import { usePathname } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import {
-  BookOpen, CalendarDays, ChartColumn, CircleHelp, CircleUser, ClipboardList, Contact, LayoutDashboard,
+  BookOpen, CalendarDays, DatabaseBackup, ChartColumn, CircleHelp, CircleUser, ClipboardList, Contact, LayoutDashboard,
   LogOut, PanelLeftClose, PanelLeftOpen, Receipt, ScrollText, Settings, ShieldCheck, UserCog,
   type LucideIcon,
 } from "lucide-react"
@@ -34,6 +34,7 @@ const MAIN_NAV: NavItem[] = [
 const ADMIN_NAV: NavItem[] = [
   { href: "/users", label: "Users", icon: UserCog, roles: ["OWNER"] },
   { href: "/settings", label: "Settings", icon: Settings, roles: ["OWNER"] },
+  { href: "/backups", label: "Backups", icon: DatabaseBackup, roles: ["OWNER"] },
   { href: "/audit", label: "Audit Log", icon: ScrollText, roles: ["OWNER"] },
 ]
 

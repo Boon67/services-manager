@@ -6,9 +6,12 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { FilterSelect, SortableHead, TableToolbar, noMatchText, useTableControls } from "@/components/data-table"
+import { CustomerSelect, type CustomerOption } from "@/components/customer-select"
 
 import { TierManager } from "@/components/tier-manager"
 import { HelpLink } from "@/components/help-link"
+import { formatDay, localToday } from "@/lib/dates"
 export const dynamic = "force-dynamic"
 
 interface Tier {
@@ -38,7 +41,7 @@ interface Agreement {
   next_visit_month: string | null
   next_visit_type: string | null
 }
-interface Customer { customer_id: string; name: string }
+type Customer = CustomerOption
 
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url)
@@ -57,7 +60,7 @@ async function postJson(url: string, body?: unknown) {
 const currency = (n: number | string) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(n))
 
-const formatDate = (d: string | null) => (d ? new Date(d).toLocaleDateString() : "—")
+const formatDate = (d: string | null) => formatDay(d)
 
 const statusColor: Record<string, string> = {
   ACTIVE: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
@@ -105,7 +108,7 @@ function TierCard({ tier }: { tier: Tier }) {
 function CreateAgreementCard({ tiers, customers, onCreated }: { tiers: Tier[]; customers: Customer[]; onCreated: () => void }) {
   const [customerId, setCustomerId] = useState("")
   const [tierId, setTierId] = useState("")
-  const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [startDate, setStartDate] = useState(() => localToday())
 
   const create = useMutation({
     mutationFn: () => postJson("/api/agreements", { customerId, tierId, startDate }),
@@ -123,14 +126,7 @@ function CreateAgreementCard({ tiers, customers, onCreated }: { tiers: Tier[]; c
         <CardDescription>Enroll a customer in an annual maintenance program.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        <select className={`${inputClass} w-full`} value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
-          <option value="">Choose a customer…</option>
-          {customers.map((c) => (
-            <option key={c.customer_id} value={c.customer_id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+        <CustomerSelect customers={customers} value={customerId} onChange={setCustomerId} />
         <div className="flex flex-wrap gap-4">
           {tiers.map((t) => (
             <label key={t.tier_id} className="flex items-center gap-2 text-sm">
@@ -166,7 +162,22 @@ export default function AgreementsPage() {
     onSuccess: refresh,
   })
 
-  const agreements = agreementsQuery.data ?? []
+  const [statusFilter, setStatusFilter] = useState("")
+  const [tierFilter, setTierFilter] = useState("")
+  const table = useTableControls(agreementsQuery.data, {
+    filter: (a) => (!statusFilter || a.status === statusFilter) && (!tierFilter || a.tier_name === tierFilter),
+    search: (a) => [a.agreement_number, a.customer_name, a.tier_name, a.status, a.next_visit_type],
+    sorters: {
+      number: (a) => a.agreement_number,
+      customer: (a) => a.customer_name,
+      tier: (a) => a.tier_name,
+      status: (a) => a.status,
+      dates: (a) => a.end_date,
+      price: (a) => Number(a.annual_price),
+      next: (a) => a.next_visit_month,
+    },
+  })
+  const agreements = table.rows
 
   return (
     <main className="p-6 max-w-5xl mx-auto space-y-6">
@@ -213,16 +224,22 @@ export default function AgreementsPage() {
         <CardContent>
           {agreementsQuery.error && <p className="text-sm text-destructive">{(agreementsQuery.error as Error).message}</p>}
           {action.error && <p className="text-sm text-destructive">{(action.error as Error).message}</p>}
+          <TableToolbar search={table.search} onSearch={table.setSearch} placeholder="Search agreement #, customer…" shown={agreements.length} total={table.total}>
+            <FilterSelect label="Status" value={statusFilter} onChange={setStatusFilter}
+              options={["ACTIVE", "PENDING_RENEWAL", "EXPIRED", "CANCELLED"].map((v) => ({ value: v, label: v.replace("_", " ").toLowerCase() }))} />
+            <FilterSelect label="Tier" value={tierFilter} onChange={setTierFilter}
+              options={[...new Set((agreementsQuery.data ?? []).map((a) => a.tier_name))].map((t) => ({ value: t, label: t }))} />
+          </TableToolbar>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Agreement #</TableHead>
-                <TableHead>Customer</TableHead>
-                <TableHead>Tier</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Start / End</TableHead>
-                <TableHead>Annual Price</TableHead>
-                <TableHead>Next Visit</TableHead>
+                <SortableHead label="Agreement #" sortKey="number" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Customer" sortKey="customer" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Tier" sortKey="tier" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Status" sortKey="status" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Start / End" sortKey="dates" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Annual Price" sortKey="price" sort={table.sort} onSort={table.toggleSort} />
+                <SortableHead label="Next Visit" sortKey="next" sort={table.sort} onSort={table.toggleSort} />
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -274,7 +291,7 @@ export default function AgreementsPage() {
               ))}
               {!agreementsQuery.isLoading && agreements.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={8} className="text-center text-muted-foreground py-8">No agreements yet.</TableCell>
+                  <TableCell colSpan={8} className="text-center text-muted-foreground py-8">{noMatchText(table.total, "No agreements yet.")}</TableCell>
                 </TableRow>
               )}
             </TableBody>

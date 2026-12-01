@@ -12,10 +12,12 @@
  * PATCH /api/jobs  — advance a job's status through the allowed state machine.
  */
 
-import { queryPg, withTransaction } from "@/lib/db"
+import { queryPg, withTransaction, setActor } from "@/lib/db"
 import { logAudit } from "@/lib/audit"
 import { handleRouteError } from "@/lib/errors"
 import { requireAppUser, assertRole, authErrorResponse } from "@/lib/auth"
+import { getTaxRate } from "@/lib/tenant"
+import { autoDraftIfReady } from "@/lib/invoice-build"
 
 export const dynamic = "force-dynamic"
 
@@ -83,12 +85,15 @@ async function createJob(
     return Response.json({ error: "Customer or service location not found for this tenant" }, { status: 404 })
   }
 
-  const rows = await queryPg<{ job_id: string }>(
-    `INSERT INTO jobs (tenant_id, customer_id, location_id, job_type, description, priority, status)
-     VALUES ($1, $2, $3, $4, $5, $6, 'UNSCHEDULED')
-     RETURNING job_id`,
-    [user.tenantId, customerId, locationId, jobType.trim(), description?.trim() || null, priority],
-  )
+  const rows = await withTransaction(async (query) => {
+    await setActor(query, user.userId)
+    return query<{ job_id: string }>(
+      `INSERT INTO jobs (tenant_id, customer_id, location_id, job_type, description, priority, status)
+       VALUES ($1, $2, $3, $4, $5, $6, 'UNSCHEDULED')
+       RETURNING job_id`,
+      [user.tenantId, customerId, locationId, jobType.trim(), description?.trim() || null, priority],
+    )
+  })
   return Response.json({ jobId: rows[0]?.job_id }, { status: 201 })
 }
 
@@ -118,6 +123,7 @@ export async function POST(req: Request) {
     }
 
     const result = await withTransaction(async (query) => {
+      await setActor(query, user.userId)
       const jobRows = await query<{ status: string }>(
         "SELECT status FROM jobs WHERE job_id = $1 AND tenant_id = $2 FOR UPDATE",
         [jobId, user.tenantId],
@@ -210,7 +216,9 @@ export async function PATCH(req: Request) {
       assertRole(user, ["DISPATCHER", "OFFICE_MANAGER", "OWNER"])
     }
 
+    const taxRate = await getTaxRate()
     const result = await withTransaction(async (query) => {
+      await setActor(query, user.userId)
       const rows = await query<{ status: string }>(
         "SELECT status FROM jobs WHERE job_id = $1 AND tenant_id = $2 FOR UPDATE",
         [jobId, user.tenantId],
@@ -241,7 +249,10 @@ export async function PATCH(req: Request) {
           [appointmentStatus[status], jobId, user.tenantId],
         )
       }
-      return { ok: true } as const
+      // A completed job whose work order the customer already signed becomes
+      // a draft invoice right away, waiting in the office's "Ready to send" queue.
+      const draft = status === "COMPLETED" ? await autoDraftIfReady(query, user, jobId, taxRate) : null
+      return { ok: true, draftInvoice: draft ? { invoiceId: draft.invoiceId, invoiceNumber: draft.invoiceNumber } : null } as const
     })
 
     if ("error" in result) {

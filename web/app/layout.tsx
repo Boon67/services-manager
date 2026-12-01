@@ -6,6 +6,7 @@ import { QueryProvider } from "@/components/query-provider"
 import { APP_TITLE, LOGO_SRC } from "@/lib/constants"
 import { getCompany } from "@/lib/tenant"
 import "./globals.css"
+import { HealthBanner } from "@/components/health-banner"
 
 export const dynamic = "force-dynamic"
 
@@ -31,7 +32,10 @@ export default async function RootLayout({
           <QueryProvider>
             <div className="flex min-h-screen">
               <AppSidebar companyName={company?.companyName ?? null} />
-              <div className="flex-1 min-w-0">{children}</div>
+              <div className="flex-1 min-w-0">
+                <HealthBanner />
+                {children}
+              </div>
             </div>
           </QueryProvider>
         </ThemeProvider>

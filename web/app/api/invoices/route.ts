@@ -1,42 +1,17 @@
 /**
  * GET  /api/invoices — list invoices for the caller's tenant with customer, job,
  *                      and balance-due info.
- * POST /api/invoices — invoice a COMPLETED job. Two sources for the lines:
- *                      - If the job has an APPROVED work order, the invoice is
- *                        built from that work order's lines and totals, so the
- *                        bill always matches what the customer signed. Any
- *                        client-supplied lines are ignored.
- *                      - Otherwise the client supplies lines; price-book lines are
- *                        re-priced from the price book server-side.
- *                      Tax uses the company rate from Settings — the real tax-jurisdiction lookup
- *                      is out of scope for this build (see PRD FR-INV2-005 / FR-BC-016).
+ * POST /api/invoices — invoice a COMPLETED job as a DRAFT (see lib/invoice-build.ts).
+ *                      Tax uses the company rate from Settings.
  */
 
 import { withTransaction, queryPg } from "@/lib/db"
-import { logAudit } from "@/lib/audit"
 import { handleRouteError } from "@/lib/errors"
 import { requireAppUser, assertRole, authErrorResponse } from "@/lib/auth"
 import { getTaxRate } from "@/lib/tenant"
-import { priceLineItems } from "@/lib/pricing"
+import { buildInvoiceForJob, type LineItemInput } from "@/lib/invoice-build"
 
 export const dynamic = "force-dynamic"
-
-
-interface LineItemInput {
-  priceBookItemId?: string
-  description: string
-  quantity: number
-  unitPrice: number
-}
-
-interface LineRow {
-  price_book_item_id: string | null
-  description: string
-  quantity: number
-  unit_price: number
-}
-
-const round2 = (n: number) => Math.round(n * 100) / 100
 
 export async function GET() {
   try {
@@ -44,6 +19,7 @@ export async function GET() {
     const rows = await queryPg(
       `SELECT
          i.invoice_id, i.invoice_number, i.status, i.subtotal, i.tax_amount, i.total, i.created_at,
+         i.sent_at, i.sent_via, i.auto_created, c.email AS customer_email,
          i.work_order_id, w.work_order_number,
          i.total - COALESCE(p.paid, 0) AS balance_due,
          c.name AS customer_name,
@@ -66,10 +42,6 @@ export async function GET() {
   }
 }
 
-type BuildResult =
-  | { error: string; status: number }
-  | { invoiceId: string; invoiceNumber: string; subtotal: number; taxAmount: number; total: number; fromWorkOrder: boolean }
-
 export async function POST(req: Request) {
   try {
     const user = await requireAppUser()
@@ -81,117 +53,8 @@ export async function POST(req: Request) {
       return Response.json({ error: "jobId is required" }, { status: 400 })
     }
 
-    const result: BuildResult = await withTransaction(async (query) => {
-      // Locking the job serialises concurrent invoice attempts, so a job can
-      // only be invoiced once (the loser sees INVOICED and gets a 409).
-      const jobRows = await query<{ customer_id: string; status: string }>(
-        "SELECT customer_id, status FROM jobs WHERE job_id = $1 AND tenant_id = $2 FOR UPDATE",
-        [jobId, user.tenantId],
-      )
-      const job = jobRows[0]
-      if (!job) return { error: "Job not found for this tenant", status: 404 }
-      if (job.status === "INVOICED") return { error: "This job has already been invoiced.", status: 409 }
-      if (job.status !== "COMPLETED") {
-        return { error: `Only completed jobs can be invoiced (this job is ${job.status.toLowerCase()}).`, status: 409 }
-      }
-
-      // Required-approval gate: if this job has a work order, it must be
-      // APPROVED, and its lines become the invoice. Jobs with no work order at
-      // all keep the manual invoice flow.
-      const workOrderRows = await query<{
-        work_order_id: string
-        status: string
-        subtotal: string
-        tax_amount: string
-        total: string
-      }>(
-        `SELECT work_order_id, status, subtotal, tax_amount, total FROM work_orders
-         WHERE job_id = $1 AND tenant_id = $2 ORDER BY created_at DESC LIMIT 1`,
-        [jobId, user.tenantId],
-      )
-      const workOrder = workOrderRows[0]
-      if (workOrder && workOrder.status !== "APPROVED") {
-        return { error: "This job requires an approved work order before it can be invoiced.", status: 409 }
-      }
-
-      let lines: LineRow[]
-      let subtotal: number
-      let taxAmount: number
-      let total: number
-
-      if (workOrder) {
-        lines = (
-          await query<{ price_book_item_id: string | null; description: string; quantity: string; unit_price: string }>(
-            `SELECT price_book_item_id, description, quantity, unit_price FROM work_order_line_items
-             WHERE work_order_id = $1 AND tenant_id = $2 ORDER BY line_item_id`,
-            [workOrder.work_order_id, user.tenantId],
-          )
-        ).map((l) => ({ ...l, quantity: Number(l.quantity), unit_price: Number(l.unit_price) }))
-        subtotal = Number(workOrder.subtotal)
-        taxAmount = Number(workOrder.tax_amount)
-        total = Number(workOrder.total)
-      } else {
-        if (!Array.isArray(lineItems) || lineItems.length === 0) {
-          return { error: "At least one line item is required for a job without a work order", status: 400 }
-        }
-        const valid = lineItems.every(
-          (li) =>
-            li?.description?.trim() &&
-            Number.isFinite(li.quantity) &&
-            li.quantity > 0 &&
-            Number.isFinite(li.unitPrice) &&
-            li.unitPrice >= 0,
-        )
-        if (!valid) return { error: "Each line needs a description, a positive quantity and a non-negative price", status: 400 }
-
-        // Never trust a client price for a price-book item; member discounts apply to parts.
-        const priced = await priceLineItems(user.tenantId, job.customer_id, new Date(), lineItems, query, await getTaxRate())
-        lines = priced.lines.map((l) => ({
-          price_book_item_id: l.priceBookItemId,
-          description: l.description,
-          quantity: l.quantity,
-          unit_price: l.unitPrice,
-        }))
-        subtotal = priced.subtotal
-        taxAmount = priced.taxAmount
-        total = priced.total
-      }
-
-      // Derive the next number from the highest existing suffix, not a row
-      // count — invoices can be deleted (e.g. demo data cleanup), and a
-      // count-based sequence collides with an already-taken number as soon
-      // as the counts and the numbers drift apart.
-      const invoiceNumberRows = await query<{ max_suffix: number | null }>(
-        `SELECT MAX(substring(invoice_number FROM 'INV-(\\d+)')::int) AS max_suffix
-         FROM invoices WHERE tenant_id = $1`,
-        [user.tenantId],
-      )
-      const nextNumber = (invoiceNumberRows[0]?.max_suffix ?? 0) + 1
-      const invoiceNumber = `INV-${String(nextNumber).padStart(4, "0")}`
-
-      const invoiceRows = await query<{ invoice_id: string }>(
-        `INSERT INTO invoices (tenant_id, job_id, customer_id, work_order_id, invoice_number, status, subtotal, tax_amount, total)
-         VALUES ($1, $2, $3, $4, $5, 'SENT', $6, $7, $8)
-         RETURNING invoice_id`,
-        [user.tenantId, jobId, job.customer_id, workOrder?.work_order_id ?? null, invoiceNumber, subtotal, taxAmount, total],
-      )
-      const invoiceId = invoiceRows[0].invoice_id
-
-      for (const l of lines) {
-        await query(
-          `INSERT INTO invoice_line_items (invoice_id, tenant_id, price_book_item_id, description, quantity, unit_price, line_total)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [invoiceId, user.tenantId, l.price_book_item_id, l.description, l.quantity, l.unit_price, round2(l.quantity * l.unit_price)],
-        )
-      }
-
-      await query(`UPDATE jobs SET status = 'INVOICED', updated_at = now() WHERE job_id = $1 AND tenant_id = $2`, [
-        jobId,
-        user.tenantId,
-      ])
-      await logAudit(user, { action: "invoice.create", entityType: "invoice", entityId: invoiceId, details: { invoiceNumber, jobId, total } }, query)
-      return { invoiceId, invoiceNumber, subtotal, taxAmount, total, fromWorkOrder: !!workOrder }
-    })
+    const taxRate = await getTaxRate()
+    const result = await withTransaction((query) => buildInvoiceForJob(query, user, jobId, { lineItems, taxRate }))
 
     if ("error" in result) {
       return Response.json({ error: result.error }, { status: result.status })

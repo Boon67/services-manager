@@ -6,11 +6,11 @@
  * is written to the audit log.
  */
 
-import { cookies, headers } from "next/headers"
+import { cookies } from "next/headers"
 import { queryPg } from "@/lib/db"
 import { verifyPassword } from "@/lib/password"
 import { createSession, sessionCookieOptions, SESSION_COOKIE, type Role } from "@/lib/auth"
-import { logAudit } from "@/lib/audit"
+import { clientIp, logAudit } from "@/lib/audit"
 import { handleRouteError } from "@/lib/errors"
 
 export const dynamic = "force-dynamic"
@@ -49,8 +49,8 @@ export async function POST(request: Request) {
       return Response.json({ error: "Username and password are required." }, { status: 400 })
     }
 
-    const h = await headers()
-    const ip = h.get("x-forwarded-for")?.split(",")[0].trim() ?? h.get("x-real-ip") ?? "local"
+    const h = request.headers
+    const ip = (await clientIp()) ?? "local"
     const key = `${username.toLowerCase()}|${ip}`
     if (await throttled(key)) {
       await logAudit(null, { action: "auth.login_throttled", entityType: "user", details: { username } })

@@ -10,7 +10,13 @@
  * PG_USER / PG_PASSWORD. Set PG_SSL=true only when connecting to a remote server.
  */
 
-import { Pool, type QueryResultRow } from "pg"
+import { Pool, types, type QueryResultRow } from "pg"
+
+// DATE columns are calendar days with no timezone. pg's default turns them into
+// a JS Date at server-local midnight, which then serialises as a UTC timestamp
+// and shifts by a day in other timezones. Keep them as "YYYY-MM-DD" strings;
+// lib/dates.ts parses them for display.
+types.setTypeParser(types.builtins.DATE, (v) => v)
 
 let pool: Pool | null = null
 
@@ -59,6 +65,14 @@ const MAX_ATTEMPTS = 3
  * to re-run. Exclusion-constraint overlaps (23P01) are NOT retried — callers map those
  * to a 409.
  */
+/**
+ * Tag the current transaction with the acting user so database triggers (job
+ * status history) can record who made a change. Transaction-scoped.
+ */
+export async function setActor(query: TxQuery, userId: string | null | undefined): Promise<void> {
+  if (userId) await query("SELECT set_config('sm.user_id', $1, true)", [userId])
+}
+
 export async function withTransaction<T>(fn: (query: TxQuery) => Promise<T>): Promise<T> {
   const p = await getPool()
   for (let attempt = 1; ; attempt++) {
